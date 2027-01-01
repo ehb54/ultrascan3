@@ -52,6 +52,7 @@ void WorkerThread2D::define_work( WorkPacket2D& workin )
 
    solutes_i   = workin.isolutes;
    simcache    = workin.simcache;
+   workmem     = workin.workmem;
 
    //dsets << workin.dsets[ 0 ];
    dset_wk              = *(workin.dsets[ 0 ]);  // local copy of data set
@@ -131,6 +132,7 @@ void WorkerThread2D::calc_residuals()
 
    solvesim            = new US_SolveSim( dsets, thrn, true );
    solvesim->set_sim_cache( simcache.get() );
+   solvesim->set_work_memory( workmem.get() );
 
    connect( solvesim, &US_SolveSim::work_progress,
             this,     &WorkerThread2D::forward_progress );

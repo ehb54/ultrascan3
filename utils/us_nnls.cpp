@@ -1857,7 +1857,14 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
    double*                                x_dbl = work_x.data();
    int*                                   index = work_index.data();
 
-   std::vector<std::unique_ptr<double[]>> q_chunks;
+   US_Nnls::Workspace                     own_work;
+   US_Nnls::Workspace&                    work = ( opts.workspace != nullptr ) ? *opts.workspace : own_work;
+   if ( work.rows != m )
+   {
+      work.q_chunks.clear();
+      work.rows = m;
+   }
+   std::vector<std::unique_ptr<double[]>>& q_chunks = work.q_chunks;
    auto q_col_ptr = [&]( int col ) -> double* { return q_chunks[col >> 2].get() + static_cast<size_t>( col & 3 ) * m; };
 
    int  q_cap = ( k_max <= 32 ) ? k_max : 16;

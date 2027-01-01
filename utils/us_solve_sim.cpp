@@ -13,6 +13,7 @@
 #include "us_settings.h"
 #include "us_util.h"
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -85,6 +86,109 @@ if(thrnrank==1) DbgLv(1) << "CR:zthr lthr mxod mnzc mfac mfex bthr"
  << mfactor << mfactex << banddthr;
    }
 }
+
+std::unique_ptr<US_SolveSim::WorkMemory::Work> US_SolveSim::WorkMemory::take()
+{
+   QMutexLocker locker( &mutex );
+
+   if ( idle.empty() )
+   {
+      return std::make_unique<Work>();
+   }
+
+   std::unique_ptr<Work> work = std::move( idle.back() );
+   idle.pop_back();
+   return work;
+}
+
+void US_SolveSim::WorkMemory::give( std::unique_ptr<Work> work )
+{
+   QMutexLocker locker( &mutex );
+   idle.push_back( std::move( work ) );
+}
+
+namespace
+{
+// Work memory for one calc_residuals:  of the fit, or its own without one
+class WorkLease
+{
+   public:
+      explicit WorkLease( US_SolveSim::WorkMemory* share ) :
+          work( ( share != nullptr ) ? share->take() : std::make_unique<US_SolveSim::WorkMemory::Work>() ),
+          share( share )
+      {
+      }
+
+      ~WorkLease()
+      {
+         end();
+      }
+
+      WorkLease( const WorkLease& )            = delete;
+      WorkLease& operator=( const WorkLease& ) = delete;
+
+      // Give the memory back to the fit, or free it
+      void       end()
+      {
+         if ( share != nullptr && work != nullptr )
+         {
+            share->give( std::move( work ) );
+         }
+
+         work.reset();
+      }
+
+      // Flag that the memory is kept for the next task
+      bool is_kept() const
+      {
+         return share != nullptr;
+      }
+
+      // Settings of a solve with this memory
+      US_Nnls::Options options() const
+      {
+         US_Nnls::Options opts;
+         opts.workspace = is_kept() ? &work->nnls : nullptr;
+         return opts;
+      }
+
+      std::unique_ptr<US_SolveSim::WorkMemory::Work> work;
+
+   private:
+      US_SolveSim::WorkMemory* share;
+};
+
+QVector<double>& fit_matrix( US_SolveSim::WorkMemory::Work& work, double )
+{
+   return work.a;
+}
+
+QVector<float>& fit_matrix( US_SolveSim::WorkMemory::Work& work, float )
+{
+   return work.a_float;
+}
+
+// Make room for a fit matrix.  Memory kept from an earlier task is used as it
+//  is.  New memory to be kept has room for some columns more, as a refinement
+//  iteration adds the solutes found so far to each subgrid.
+template <class T> void size_fit_matrix( QVector<T>& matrix, int narows, int ncolumns, bool is_kept )
+{
+   constexpr qint64 MORE_COLUMNS = 32;
+   const qint64     nvalues      = (qint64) narows * ncolumns;
+
+   if ( matrix.capacity() < nvalues )
+   {
+      const qint64 room = (qint64) narows * ( ncolumns + ( is_kept ? MORE_COLUMNS : 0 ) );
+      matrix            = QVector<T>(); // Free the old one first
+      matrix.reserve( ( room <= std::numeric_limits<int>::max() ) ? room : nvalues );
+   }
+
+   if ( matrix.size() < nvalues )
+   {
+      matrix.resize( nvalues );
+   }
+}
+} // namespace
 
 // Create a Simulation object
 US_SolveSim::Simulation::Simulation()
@@ -608,7 +712,8 @@ static int solve_projected( const NoiseMeans&        means,
                             QVector<double>&         tinvec,
                             QVector<double>&         rinvec,
                             const std::atomic<bool>* abort_flag,
-                            QVector<int>*            out_active )
+                            QVector<int>*            out_active,
+                            const US_Nnls::Options&  opts = US_Nnls::Options() )
 {
    if ( out_active != nullptr )
    {
@@ -619,8 +724,19 @@ static int solve_projected( const NoiseMeans&        means,
    int rc = 0;
    if ( nsolutes > 0 )
    {
-      rc = US_Nnls::solve(
-         nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
+      rc = US_Nnls::solve( nnls_a.data(),
+                           narows,
+                           narows,
+                           nsolutes,
+                           nnls_b.data(),
+                           nnls_x.data(),
+                           nullptr,
+                           nullptr,
+                           nullptr,
+                           nullptr,
+                           0,
+                           abort_flag,
+                           opts );
       if ( out_active != nullptr && rc == 0 )
       {
          for ( int cc = 0; cc < nsolutes; cc++ )
@@ -859,7 +975,15 @@ if(thrnrank<2) DbgLv(1) << "CR:zthr lthr mxod mfac"
 
    // Set up and clear work vectors
    int  navals   = narows * nsolutes;   // Size of "A" matrix
-   QVector<T> nnls_a( navals, T( 0 ) );
+   WorkLease   lease( workmem );
+   QVector<T>& nnls_a = fit_matrix( *lease.work, T() );
+   size_fit_matrix( nnls_a, narows, nsolutes, lease.is_kept() );
+
+   if ( banddthr )
+   { // (Band forming can leave columns unfilled)
+      std::fill_n( nnls_a.data(), navals, T( 0 ) );
+   }
+
    QVector<T> nnls_b( narows, T( 0 ) );
    QVector<T> nnls_x( nsolutes, T( 0 ) );
    DbgLv( 1 ) << "   CR:na nb nx" << navals << narows << nsolutes << "  nt ns" << ntotal << nsolutes;
@@ -1802,7 +1926,8 @@ if ( calc_ti || calc_ri )
    if ( noise_means )
    { // The columns of A are projected already
       noise_means->project_b( nnls_b.data() );
-      nnlsrc = solve_projected( *noise_means, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_ );
+      nnlsrc = solve_projected(
+         *noise_means, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_, lease.options() );
    }
    else
    {
@@ -1856,8 +1981,19 @@ if ( calc_ti || calc_ri )
       if ( nsolutes > 0 )
       {
          //DebugTime("BEG:clcr-nl");
-         int nnlsrc = US_Nnls::solve(
-            nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, &abort );
+         int nnlsrc = US_Nnls::solve( nnls_a.data(),
+                                      narows,
+                                      narows,
+                                      nsolutes,
+                                      nnls_b.data(),
+                                      nnls_x.data(),
+                                      nullptr,
+                                      nullptr,
+                                      nullptr,
+                                      nullptr,
+                                      0,
+                                      &abort,
+                                      lease.options() );
          if ( nnlsrc == 0 )
          {
             for ( int cc = 0; cc < nsolutes; cc++ )
@@ -1904,8 +2040,8 @@ if ( calc_ti || calc_ri )
 DbgLv(1) << "   CR:na  rss now,max" << US_Memory::rss_now() << sim_vals.maxrss
  << &sim_vals;
 
-   nnls_a.clear();
-   nnls_b.clear();
+lease.end(); // (nnls_a)
+nnls_b.clear();
 //DebugTime("END:clcr-nn");
 
 DbgLv(1) << "CR: kstodo" << kstodo;

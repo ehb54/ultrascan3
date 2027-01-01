@@ -44,6 +44,7 @@ typedef struct work_packet_2d_s
    US_SolveSim::Simulation  sim_vals;  //!< simulation values
 
    std::shared_ptr<US_SimCache>   simcache; //!< simulation cache (or none)
+   std::shared_ptr<US_SolveSim::WorkMemory> workmem;  //!< work memory of the fit (or none)
 
 } WorkPacket2D;
 
@@ -119,6 +120,7 @@ class WorkerThread2D : public QThread
       US_SolveSim::Simulation        sim_vals;  // simulation values
       US_SolveSim*                   solvesim;  // object for calc_residuals()
       std::shared_ptr<US_SimCache>   simcache;  // simulation cache (or none)
+      std::shared_ptr<US_SolveSim::WorkMemory> workmem;   // work memory of the fit (or none)
       US_SolveSim::DataSet           dset_wk{}; // local copy of data set
 
       QVector< US_Solute >    solutes_i;   // solutes input
