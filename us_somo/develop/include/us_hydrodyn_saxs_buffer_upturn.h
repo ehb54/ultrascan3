@@ -110,6 +110,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       bool                            split_pending;                    // the table to be fitted to its rows (shown, fit)
       int                             split_width;                      // the table's width when last fitted to its rows
       int                             split_fitted;                     // the table's height then
+      int                             curve_width;                      // the Curve column's width as set by the user, 0 if not
       QComboBox *                     cmb_curve;
       mQwtPlot *                      plot;
       US_Plot *                       usp_plot;
@@ -154,7 +155,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       void                            start_changed();
       void                            help();
       void                            usp_config_plot( const QPoint & );
-      void                            size_table();                     // the Result's width; the table's height
+      void                            size_table();                     // the Curve's and the Result's width; the table's height
+      void                            section_resized( int, int, int ); // the Curve column by the user
       void                            split_handle_moved( int, int );   // by the user
       void                            fit_texts();                      // the wrapped texts' minimum heights
 

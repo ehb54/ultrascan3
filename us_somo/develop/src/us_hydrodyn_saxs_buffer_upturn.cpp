@@ -8,6 +8,7 @@
 #include <QHeaderView>
 #include <QScrollBar>
 #include <QResizeEvent>
+#include <QStyledItemDelegate>
 #include <QThread>
 #include <QTimer>
 #include <QScreen>
@@ -777,6 +778,39 @@ US_Hydrodyn_Saxs_Buffer_Upturn::~US_Hydrodyn_Saxs_Buffer_Upturn()
    stop_check();
 }
 
+// A long name for a text with word wrap, which breaks a line only between words: it can also be broken after each "_"
+// and "-", and, where there are none for 20 characters, anywhere (zero-width spaces, which are not drawn)
+static QString breakable( const QString & name )
+{
+   const QChar zero_width_space( 0x200B );
+   QString result;
+   int     run = 0;
+   for ( const QChar & c : name )
+   {
+      result += c;
+      run = c == '_' || c == '-' ? 0 : run + 1;
+      if ( ( !run || run >= 20 ) && !c.isHighSurrogate() )
+      {
+         result += zero_width_space;
+      }
+   }
+   return result;
+}
+
+// the Curve column: its names drawn breakable (the items keep the plain names)
+class us_upturn_name_delegate : public QStyledItemDelegate
+{
+   public:
+      us_upturn_name_delegate( QObject * parent ) : QStyledItemDelegate( parent ) {}
+
+   protected:
+      void initStyleOption( QStyleOptionViewItem * option, const QModelIndex & index ) const
+      {
+         QStyledItemDelegate::initStyleOption( option, index );
+         option->text = breakable( option->text );
+      }
+};
+
 QTableWidgetItem * US_Hydrodyn_Saxs_Buffer_Upturn::cell( const QString & text, bool numeric )
 {
    QTableWidgetItem * it = new QTableWidgetItem( text );
@@ -903,8 +937,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    for ( int i = 0; i < (int) files.size(); i++ )
    {
       t_results->setItem( i, 0, cell( files[ i ], false ) );
+      t_results->item( i, 0 )->setToolTip( files[ i ] );
    }
+   t_results->setItemDelegateForColumn( 0, new us_upturn_name_delegate( t_results ) );
    t_results->horizontalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
+   // the Curve: as wide as its longest name, up to about 30 characters (longer names on several lines), or as set with
+   // the mouse (size_table)
+   t_results->horizontalHeader()->setSectionResizeMode( 0, QHeaderView::Interactive );
+   connect( t_results->horizontalHeader(), SIGNAL( sectionResized( int, int, int ) ), SLOT( section_resized( int, int, int ) ) );
    // the Result: the width the other columns leave (at least about 40 characters), its lines wrapped to it, each
    // row as tall as its text; the table's height shared with the plot (set by size_table and the handle); scrolled by
    // pixel, so that a row taller than the table can be read
@@ -919,13 +959,23 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    split_pending = true;
    split_width   = -1;
    split_fitted  = 0;
+   curve_width   = 0;
 
    cmb_curve = new QComboBox( this );
    cmb_curve->setPalette( PALET_NORMAL );
    AUTFBACK( cmb_curve );
    cmb_curve->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
    cmb_curve->addItems( files );
-   cmb_curve->setToolTip( us_tr( "The curve shown in the plot" ) );
+   // as wide as its longest name where there is room (the style's own width can be some pixels short of it), without
+   // setting the window's smallest width; the open list shows the names in full
+   int longest = 0;
+   for ( int i = 0; i < (int) files.size(); i++ )
+   {
+      longest = max( longest, cmb_curve->fontMetrics().horizontalAdvance( files[ i ] ) );
+   }
+   cmb_curve->setMinimumContentsLength( max( 40, longest / cmb_curve->fontMetrics().horizontalAdvance( 'X' ) + 3 ) );
+   cmb_curve->setMinimumWidth( 20 * cmb_curve->fontMetrics().averageCharWidth() );
+   cmb_curve->view()->setMinimumWidth( cmb_curve->sizeHint().width() + cmb_curve->view()->verticalScrollBar()->sizeHint().width() );
    connect( cmb_curve, SIGNAL( currentIndexChanged( int ) ), SLOT( show_curve( int ) ) );
    connect( t_results, SIGNAL( cellClicked( int, int ) ), cmb_curve, SLOT( setCurrentIndex( int ) ) );
 
@@ -994,7 +1044,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    hbl_opts2->addWidget( le_rel );
    hbl_opts2->addWidget( lbl_rel2 );
    hbl_opts2->addStretch( 1 );
-   hbl_opts2->addWidget( cmb_curve, 1 );
+   hbl_opts2->addWidget( cmb_curve );
 
    QHBoxLayout * hbl_opts3 = new QHBoxLayout; hbl_opts3->setContentsMargins( 0, 0, 0, 0 ); hbl_opts3->setSpacing( 2 );
    hbl_opts3->addWidget( lbl_start );
@@ -1038,6 +1088,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::usp_config_plot( const QPoint & )
    delete uspc;
 }
 
+// The Curve column: as wide as its longest name, at most about 30 characters (down to 24 when the table then does not
+// have to scroll sideways), or as the user has set it.
 // The Result column: the width the other columns leave, at least about 40 characters (the table then scrolls
 // sideways), less the vertical scroll bar when the rows are taller than the table.
 // The table's height, shared with the plot by the handle between them: until the handle is moved, the table is
@@ -1054,17 +1106,24 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
    sizing_table = true;
    fit_texts();
    int last   = t_results->columnCount() - 1;
-   int others = 0;
-   for ( int c = 0; c < last; c++ )
+   int values = 0;   // the columns between them
+   for ( int c = 1; c < last; c++ )
    {
       t_results->resizeColumnToContents( c );
-      others += t_results->columnWidth( c );
+      values += t_results->columnWidth( c );
+   }
+   int a_char    = t_results->fontMetrics().averageCharWidth();
+   int curve_max = curve_width;
+   if ( !curve_width )
+   {
+      t_results->resizeColumnToContents( 0 );
+      curve_max = min( t_results->columnWidth( 0 ), 30 * a_char );
    }
    int frame      = 2 * t_results->frameWidth();
    int header     = t_results->horizontalHeader()->sizeHint().height();
    int h_bar      = t_results->horizontalScrollBar()->sizeHint().height();
    int v_bar      = t_results->verticalScrollBar()->sizeHint().width();
-   int result_min = 40 * t_results->fontMetrics().averageCharWidth();
+   int result_min = 40 * a_char;
    int line       = t_results->fontMetrics().lineSpacing();
    // the height of the table and the plot together (not the handle)
    QList < int > sizes = qs_split->sizes();
@@ -1077,7 +1136,15 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
    for ( int pass = 0; pass < 2; pass++ )
    {
       int avail  = t_results->width() - frame - ( pass ? v_bar : 0 );
+      int curve  = curve_max;
+      int room   = avail - values - result_min;
+      if ( !curve_width && curve > room && room >= 24 * a_char )
+      {
+         curve = room;   // a little narrower, when the table then does not have to scroll sideways
+      }
+      int others = curve + values;
       int result = max( avail - others, result_min );
+      t_results->setColumnWidth( 0, curve );
       t_results->setColumnWidth( last, result );
       t_results->resizeRowsToContents();
       h_scroll = others + result > avail;
@@ -1114,6 +1181,16 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
       qs_split->setSizes( QList < int >() << height << split_h - height );
    }
    sizing_table = false;
+}
+
+// the Curve column made wider or narrower with the mouse: it keeps that width, and the Result takes what is left
+void US_Hydrodyn_Saxs_Buffer_Upturn::section_resized( int c, int, int width )
+{
+   if ( !c && !sizing_table && isVisible() )
+   {
+      curve_width = width;
+      QTimer::singleShot( 0, this, SLOT( size_table() ) );
+   }
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::resizeEvent( QResizeEvent * e )
@@ -1768,6 +1845,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
       return;
    }
    const QString & file = files[ k ];
+   cmb_curve->setToolTip( file + "\n" + us_tr( "The curve shown in the plot" ) );
    const fit_result & r = results[ file ];
    const vector < double > & q = buffer->f_qs[ file ];
    const vector < double > & I = buffer->f_Is[ file ];
@@ -1928,7 +2006,9 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
       add_marker( q_start, Qt::magenta, us_tr( "common start" ) );
       plot_markers.back()->setLabelAlignment( Qt::AlignRight | Qt::AlignBottom );   // clear of the reliable limit's label
    }
-   plot->setTitle( QwtText( file, QwtText::PlainText ) );
+   QwtText title( breakable( file ), QwtText::PlainText );
+   title.setRenderFlags( Qt::AlignCenter | Qt::TextWordWrap );
+   plot->setTitle( title );
    plot->setAxisScale( QwtPlot::yLeft, y_lo, y_hi );
    plot->replot();
 }
@@ -2383,13 +2463,13 @@ QString US_Hydrodyn_Saxs_Buffer_Upturn::save_csv( const QStringList & rows )
    if ( !f.open( add ? QIODevice::WriteOnly | QIODevice::Append : QIODevice::WriteOnly ) || f.write( out ) != out.size() || !f.flush() )
    {
       buffer->editor_msg( "red", QString( us_tr( "Upturn correction: can not write %1: %2" ) ).arg( name ).arg( f.errorString() ) );
-      return QString( us_tr( "No csv file saved: can not write %1." ) ).arg( name );
+      return QString( us_tr( "No csv file saved: can not write %1." ) ).arg( breakable( name ) );
    }
    f.close();
    csv_file = name;
-   QString done = QString( add ? us_tr( "%1 row(s) added to %2." ) : us_tr( "%1 row(s) saved in %2." ) ).arg( rows.size() ).arg( name );
-   buffer->editor_msg( "black", us_tr( "Upturn correction: settings and results: " ) + done );
-   return done;
+   QString done = QString( add ? us_tr( "%1 row(s) added to %2." ) : us_tr( "%1 row(s) saved in %2." ) ).arg( rows.size() );
+   buffer->editor_msg( "black", us_tr( "Upturn correction: settings and results: " ) + done.arg( name ) );
+   return done.arg( breakable( name ) );
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::help()
