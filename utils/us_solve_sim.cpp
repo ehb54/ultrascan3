@@ -639,7 +639,7 @@ static int solve_projected( const NoiseMeans&        means,
       for ( int rr = 0; rr < means.ntinois; rr++ )
       {
          double        tinoi = means.a_bar[rr];
-         const double* lbars = means.L_bars.constData() + rr;
+         const double* lbars = means.L_bars.constData();
 
          for ( int cc = 0; cc < nsolutes; cc++ )
          {
@@ -652,7 +652,7 @@ static int solve_projected( const NoiseMeans&        means,
                }
                return 3;
             }
-            tinoi -= nnls_x[cc] * lbars[static_cast<size_t>( cc ) * means.ntinois];
+            tinoi -= nnls_x[cc] * lbars[static_cast<size_t>( cc ) * means.ntinois + rr];
          }
 
          tinvec[rr] = tinoi;
@@ -664,7 +664,7 @@ static int solve_projected( const NoiseMeans&        means,
       for ( int ss = 0; ss < means.nrinois; ss++ )
       {
          double        rinoi = means.a_tilde[ss];
-         const double* ltils = means.L_tildes.constData() + ss;
+         const double* ltils = means.L_tildes.constData();
 
          for ( int cc = 0; cc < nsolutes; cc++ )
          {
@@ -677,7 +677,7 @@ static int solve_projected( const NoiseMeans&        means,
                }
                return 3;
             }
-            rinoi -= nnls_x[cc] * ltils[static_cast<size_t>( cc ) * means.nrinois];
+            rinoi -= nnls_x[cc] * ltils[static_cast<size_t>( cc ) * means.nrinois + ss];
          }
 
          rinvec[ss] = rinoi;

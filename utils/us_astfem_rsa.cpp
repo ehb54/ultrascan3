@@ -89,8 +89,9 @@ const US_StiffBase& stiff_base()
    return shared;
 }
 
-// Most bytes of solve storage that a thread keeps for its next solve.  Usual
-//  fits need a few MB; a larger solve frees its storage when it ends
+// Most bytes of a Workspace that a thread keeps for its next solve.  Usual fits
+//  need a few MB; a larger one is freed when its solve ends.  The stiffness
+//  scratch above is not part of it:  about 230 bytes per radial grid point
 constexpr size_t MAX_KEPT_BYTES = 32 * 1024 * 1024;
 
 // Local stiffness matrix of one triangle element

@@ -297,7 +297,8 @@ TEST_F( TestUSAstfemRsaThreads, NoUsableTempDirFailsCleanly )
    // A directory cannot be made below a regular file
    QTemporaryDir holder;
    ASSERT_TRUE( holder.isValid() );
-   const QString blocker = holder.path() + "/not-a-dir";
+   const QVector<double> expected = solveOnNewThread( experiments[1], 200 );
+   const QString         blocker  = holder.path() + "/not-a-dir";
    {
       QFile file( blocker );
       ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
@@ -325,6 +326,9 @@ TEST_F( TestUSAstfemRsaThreads, NoUsableTempDirFailsCleanly )
    EXPECT_EQ( rc, -1 );
 
    US_Settings::set_tmpDir( saved_tmpdir ); // TearDown restores the environment
+
+   // The failed solve leaves nothing behind for the next one on the thread
+   EXPECT_EQ( firstDifference( solve( experiments[1], 200 ), expected ), -1 );
 }
 
 TEST_F( TestUSAstfemRsaThreads, MissingSystemTempPathNeverFallsBackToFilesystemRoot )
@@ -544,45 +548,52 @@ TEST_F( TestUSAstfemRsaThreads, KeptScansMatchTheCompleteSimulation )
 //  here the later ones of both steps, does not change those that stay.
 TEST_F( TestUSAstfemRsaThreads, ScansDoNotDependOnOthersAtTwoSpeeds )
 {
-   const Experiment        exp   = { 25000, 3.0, 6.0e-13, 5.0e-7, true };
-   US_Model                model = makeModel( exp );
-   US_SimulationParameters sp;
-   US_DataIO::RawData      all;
-   setup( exp, sp, all );
-
-   // The second step:  as many scans at a higher speed
-   const int       nscans = all.scanCount();
-   US_DataIO::Scan end    = all.scanData.last();
-   for ( int ss = 0; ss < nscans; ss++ )
+   for ( const bool fixed_grid : { true, false } )
    {
-      US_DataIO::Scan scan = all.scanData[ss];
-      scan.rpm             = 45000;
-      scan.seconds         = end.seconds + 300.0 + 400.0 * ss;
-      scan.omega2t         = US_AstfemMath::calc_omega2t( end.omega2t, exp.rpm, end.seconds, scan.rpm, 400, scan.seconds );
-      all.scanData << scan;
-   }
-   US_SimulationParameters::computeSpeedSteps( &all.scanData, sp.speed_step );
-   ASSERT_EQ( sp.speed_step.size(), 2 );
+      for ( const bool use_time : { true, false } )
+      {
+         const Experiment        exp   = { 25000, 3.0, 6.0e-13, 5.0e-7, fixed_grid };
+         US_Model                model = makeModel( exp );
+         US_SimulationParameters sp;
+         US_DataIO::RawData      all;
+         setup( exp, sp, all );
 
-   const QVector<int> kept = { 0, 5, 10, nscans, nscans + 4 };
-   US_DataIO::RawData some = all;
-   some.scanData.clear();
-   for ( const int ss : kept )
-   {
-      some.scanData << all.scanData[ss];
-   }
+         // The second step:  as many scans at a higher speed
+         const int       nscans = all.scanCount();
+         US_DataIO::Scan end    = all.scanData.last();
+         for ( int ss = 0; ss < nscans; ss++ )
+         {
+            US_DataIO::Scan scan = all.scanData[ss];
+            scan.rpm             = 45000;
+            scan.seconds         = end.seconds + 300.0 + 400.0 * ss;
+            scan.omega2t         = US_AstfemMath::calc_omega2t( end.omega2t, exp.rpm, end.seconds, scan.rpm, 400, scan.seconds );
+            all.scanData << scan;
+         }
+         US_SimulationParameters::computeSpeedSteps( &all.scanData, sp.speed_step );
+         ASSERT_EQ( sp.speed_step.size(), 2 );
 
-   // The second solve uses the speed steps and the timestate of the first
-   US_Astfem_RSA astfem( model, sp );
-   astfem.setTimeInterpolation( true );
-   ASSERT_EQ( astfem.calculate( all ), 0 );
-   ASSERT_EQ( astfem.calculate( some ), 0 );
+         const QVector<int> kept = { 0, 5, 10, nscans, nscans + 4 };
+         US_DataIO::RawData some = all;
+         some.scanData.clear();
+         for ( const int ss : kept )
+         {
+            some.scanData << all.scanData[ss];
+         }
 
-   for ( int kk = 0; kk < kept.size(); kk++ )
-   {
-      const QVector<double>& expected = all.scanData[kept[kk]].rvalues;
-      EXPECT_GT( *std::max_element( expected.begin(), expected.end() ), 0.5 );
-      EXPECT_EQ( firstDifference( some.scanData[kk].rvalues, expected ), -1 ) << "scan " << kept[kk];
+         // The second solve uses the speed steps and the timestate of the first
+         US_Astfem_RSA astfem( model, sp );
+         astfem.setTimeInterpolation( use_time );
+         ASSERT_EQ( astfem.calculate( all ), 0 );
+         ASSERT_EQ( astfem.calculate( some ), 0 );
+
+         for ( int kk = 0; kk < kept.size(); kk++ )
+         {
+            const QVector<double>& expected = all.scanData[kept[kk]].rvalues;
+            EXPECT_GT( *std::max_element( expected.begin(), expected.end() ), 0.5 );
+            EXPECT_EQ( firstDifference( some.scanData[kk].rvalues, expected ), -1 )
+               << "scan " << kept[kk] << ", fixed grid " << fixed_grid << ", use_time " << use_time;
+         }
+      }
    }
 }
 
