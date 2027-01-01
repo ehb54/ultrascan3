@@ -251,6 +251,9 @@ class US_UTIL_EXTERN US_DataIO
          double std_dev     ( int, int );    //!< Get std.dev. for scan,radius
          double average_temperature() const; //!< Calculate average temperature
          double temperature_spread () const; //!< Calculate temperature spread
+         //! \brief Convert edited data to RawData for in-memory simulation input.
+         //! \note rawGUID remains zeroed; not intended for disk raw records.
+         RawData            convert_to_raw_data() const;
       };
 
       //! The CCW data after edits are applied
