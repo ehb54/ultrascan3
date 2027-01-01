@@ -8,6 +8,7 @@
 #include <QHeaderView>
 #include <QScrollBar>
 #include <QResizeEvent>
+#include <QThread>
 #include <QTimer>
 #include <QScreen>
 #include <QGuiApplication>
@@ -21,6 +22,7 @@
 #include <qwt_scale_engine.h>
 #include <qwt_legend.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 // the norm lmmin uses (defined in us_lm.cpp; set by lmcurve_fit, which is not used here)
@@ -390,6 +392,321 @@ static bool us_upturn_invert( vector < double > a, int n, vector < double > & in
    return true;
 }
 
+// the fit of a curve: the solution used, and whether the large scatterer dominates the whole range (then there is no reliable
+// correction). False when there is no solution (msg says why). No window is used here: the stability check's threads call it too
+static bool us_upturn_fit( const us_upturn_curve & curve, bool have_err, us_upturn_solution & result, bool & dominated, QString & msg )
+{
+   const vector < double > & q = curve.q;
+   const vector < double > & I = curve.I;
+   const vector < double > & s = curve.s;
+   int    n       = (int) q.size();
+   int    i0      = curve.i0;
+   double qrg_max = curve.qrg_max;
+   dominated      = false;
+
+   double q_to = min( 0.06, q[ n - 1 ] );
+   if ( q_to <= q[ i0 + 11 ] )
+   {
+      q_to = q[ min( n - 1, i0 + 40 ) ];
+   }
+
+   vector < double > best;
+   double best_chi2 = 1e300;
+   int    i1        = i0;
+   bool   settled   = false;
+   for ( int iter = 0; iter < 5; iter++ )
+   {
+      i1 = i0;
+      while ( i1 + 1 < n && q[ i1 + 1 ] <= q_to )
+      {
+         i1++;
+      }
+      int m = i1 - i0 + 1;
+      us_upturn_data d;
+      d.q = &q[ i0 ];
+      d.I = &I[ i0 ];
+      d.s = &s[ i0 ];
+
+      vector < vector < double > > starts;
+      if ( best.size() )
+      {
+         starts.push_back( best );
+      }
+      us_upturn_starts( curve, q_to, starts );
+
+      best_chi2 = 1e300;
+      for ( int k = 0; k < (int) starts.size(); k++ )
+      {
+         vector < double > p = starts[ k ];
+         LM::lm_control_struct control = LM::lm_control_double;
+         control.printflags = 0;
+         control.maxcall    = 300;
+         LM::lm_status_struct status;
+         LM::lm_use_norm = LM::lm_enorm;
+         LM::lmmin( UPT_NPAR, &p[ 0 ], m, (const void *) &d, us_upturn_eval,
+                    (const LM::lm_control_struct *) &control, &status, 0 );
+         double c2 = us_upturn_chi2( &p[ 0 ], d, m );
+         if ( std::isfinite( c2 ) && c2 < best_chi2 )
+         {
+            best_chi2 = c2;
+            best      = p;
+         }
+      }
+      if ( !best.size() )
+      {
+         msg = us_tr( "the fit failed" );
+         return false;
+      }
+      double G, Rg, Ga, Ra, Ba, Pa;
+      us_upturn_par( &best[ 0 ], G, Rg, Ga, Ra, Ba, Pa );
+      double q_new = qrg_max / Rg;
+      q_new = max( q_new, q[ min( n - 1, i0 + 11 ) ] );
+      q_new = min( q_new, q[ n - 1 ] );
+      if ( fabs( q_new - q_to ) < 0.01 * q_to )
+      {
+         q_to    = q_new;
+         settled = true;
+         break;
+      }
+      q_to = q_new;
+   }
+
+   // The two terms can take each other's place, and each such solution then has its own fit range, in which it can fit as well
+   // as the right one. The solution above is kept when it can be used and no other one fits clearly better. The others: the
+   // same one with its range settled, the solute alone, the large scatterer without its power law from several sizes, and the
+   // best of those with a power law added; when none can be used, also the starting points above, each with its own range.
+   {
+      us_upturn_solution sol;
+      sol.p  = best;
+      sol.i1 = us_upturn_last( curve, q_to );
+      bool have_sol = us_upturn_usable( curve, sol );
+      if ( have_sol && !settled )
+      {
+         us_upturn_solution one;
+         have_sol = us_upturn_settle( curve, best, UPT_NPAR, q_to, one ) && us_upturn_gain( curve, one, sol ) <= UPT_MIN_CHI2_GAIN;
+         if ( have_sol )
+         {
+            sol = one;
+         }
+      }
+      const us_upturn_solution first = sol;
+      const bool first_usable = have_sol;
+
+      double q_first = min( 0.06, q[ n - 1 ] );
+      if ( q_first <= q[ i0 + 11 ] )
+      {
+         q_first = q[ min( n - 1, i0 + 40 ) ];
+      }
+      vector < vector < double > > starts;
+      us_upturn_starts( curve, q_first, starts );
+
+      us_upturn_solution alone;
+      bool have_alone = us_upturn_settle( curve, starts[ 0 ], UPT_NPAR_SOLUTE, q_first, alone );
+
+      // the large scatterer without its power law. The solute alone comes out too large when there is an upturn, so also from
+      // smaller ones (each with its longer range), with a large scatterer 2.5 times the solute; and from a few fixed sizes
+      us_upturn_solution two;
+      bool have_two = false;
+      double smaller[] = { 1e0, 0.8, 0.6 };
+      double sizes  [] = { 50e0, 150e0, 400e0, 1000e0 };
+      for ( int k = 0; k < 7; k++ )
+      {
+         vector < double > p = starts[ 0 ];
+         double q_start = q_first;
+         if ( k < 3 )
+         {
+            if ( have_alone )
+            {
+               p[ 0 ] = alone.p[ 0 ];
+               p[ 1 ] = alone.p[ 1 ];
+            }
+            p[ 0 ] += log( smaller[ k ] );
+            p[ 1 ] += log( smaller[ k ] );
+            p[ 2 ]  = p[ 0 ] + log( k ? 1e0 / smaller[ k ] - 1e0 : 0.1 );
+            p[ 3 ]  = p[ 1 ] + log( 2.5 );
+            q_start = min( qrg_max / exp( p[ 1 ] ), q[ n - 1 ] );
+         }
+         else
+         {
+            p[ 3 ] = log( sizes[ k - 3 ] );
+         }
+         us_upturn_solution one;
+         if ( us_upturn_settle( curve, p, UPT_NPAR_GUINIER, q_start, one ) &&
+              ( !have_two || us_upturn_better( curve, two, one ) ) )
+         {
+            two      = one;
+            have_two = true;
+         }
+      }
+
+      us_upturn_solution three;
+      bool have_three = false;
+      if ( have_two )
+      {
+         vector < double > p = two.p;
+         double qp = q[ i0 ] > 0e0 ? q[ i0 ] : q[ i0 + 1 ];
+         double x  = erf( qp * exp( p[ 3 ] ) / sqrt( 6e0 ) );
+         p[ 4 ]    = p[ 2 ] + log( 0.1 ) - 3e0 * log( x * x * x / qp );
+         p[ 5 ]    = log( 2e0 / 1.5e0 );
+         have_three = std::isfinite( p[ 4 ] ) && us_upturn_settle( curve, p, UPT_NPAR, q[ two.i1 ], three );
+      }
+      if ( !have_sol && !have_three )
+      {
+         for ( int k = 0; k < (int) starts.size(); k++ )
+         {
+            us_upturn_solution one;
+            if ( us_upturn_settle( curve, starts[ k ], UPT_NPAR, q_first, one ) &&
+                 ( !have_three || us_upturn_better( curve, three, one ) ) )
+            {
+               three      = one;
+               have_three = true;
+            }
+         }
+      }
+
+      // from the simplest: one with more terms has to fit clearly better
+      const us_upturn_solution * others[] = { have_alone ? &alone : 0, have_two ? &two : 0, have_three ? &three : 0 };
+      for ( int k = 0; k < 3; k++ )
+      {
+         if ( !others[ k ] || ( have_sol && us_upturn_gain( curve, sol, *others[ k ] ) <= UPT_MIN_CHI2_GAIN ) )
+         {
+            continue;
+         }
+         // not in place of a first solution that can not be used but fits clearly better: then the data have no such solute. One
+         // that also fits a longer range was not adjusted to the shared one, so there a smaller difference is clear; one with more
+         // than twice the range stays unless it fits clearly worse
+         double q_other = q[ others[ k ]->i1 ];
+         double allowed = ( q[ first.i1 ] > 2e0 * q_other ? -1e0 : ( q[ first.i1 ] > q_other ? 0.5 : 1e0 ) ) * UPT_MIN_CHI2_GAIN;
+         if ( first_usable || us_upturn_gain( curve, *others[ k ], first ) <= allowed )
+         {
+            sol      = *others[ k ];
+            have_sol = true;
+         }
+      }
+      double large  = us_upturn_large ( q[ i0 ], &sol.p[ 0 ] );
+      double solute = us_upturn_solute( q[ i0 ], &sol.p[ 0 ] );
+      bool   upturn = us_upturn_is_upturn( large, solute, have_err ? s[ i0 ] : us_upturn_noise( curve, sol ) );
+      if ( !have_sol )
+      {
+         // the first solution, when it has no upturn, or shows that there is no solute to separate
+         dominated = upturn && us_upturn_large( q[ sol.i1 ], &sol.p[ 0 ] ) >= us_upturn_solute( q[ sol.i1 ], &sol.p[ 0 ] );
+         if ( !std::isfinite( large ) || !std::isfinite( solute ) || ( upturn && !dominated ) )
+         {
+            msg = us_tr( "the fit failed: the solute and the large scatterer can not be told apart" );
+            return false;
+         }
+      }
+      // without an upturn, the solute alone when it fits as well: the fit can also split the solute between the two terms
+      else if ( !upturn && have_alone && us_upturn_gain( curve, sol, alone ) > -UPT_MIN_CHI2_GAIN )
+      {
+         sol = alone;
+      }
+      result = sol;
+   }
+   return true;
+}
+
+// with an upturn, the first point from which the correction is reliable, and i_end, the splice: no reliable correction when the
+// first one is not below the second. noise_fit: the noise of a curve without errors, from its fit
+static int us_upturn_reliable( const us_upturn_curve & curve, bool have_err, const us_upturn_solution & sol, double noise_fit, double end_sd, double rel, int & i_end )
+{
+   int n = (int) curve.q.size();
+   // the splice: subtract below the point from which the term stays under the threshold (in the data's
+   // standard deviations), but at least up to the end of the fit
+   int last_big = curve.i0;
+   for ( int i = curve.i0; i < n; i++ )
+   {
+      double noise = have_err ? curve.s[ i ] : noise_fit;
+      if ( us_upturn_large( curve.q[ i ], &sol.p[ 0 ] ) >= end_sd * noise )
+      {
+         last_big = i;
+      }
+   }
+   i_end = min( n, max( last_big + 1, sol.i1 + 1 ) );
+
+   // reliable from the point above which the term stays at most rel times the solute's intensity
+   int i_reliable = curve.i0;
+   for ( int i = curve.i0; i < i_end; i++ )
+   {
+      if ( us_upturn_large( curve.q[ i ], &sol.p[ 0 ] ) > rel * us_upturn_solute( curve.q[ i ], &sol.p[ 0 ] ) )
+      {
+         i_reliable = i + 1;
+      }
+   }
+   return i_reliable;
+}
+
+// The stability check: each curve's fit again with other values of q Rg and other first points, on threads of their own. The threads
+// share this, so they can outlive the window, which sets stop when the check is not needed any more.
+#define UPT_MAX_RG_CHANGE 0.05 // a change of the solute's Rg above this fraction: unstable
+
+struct us_upturn_check
+{
+   struct curve
+   {
+      vector < double > q;
+      vector < double > I;
+      vector < double > s;
+      bool              have_err = false;
+   };
+   struct job
+   {
+      int    k       = 0;     // the curve
+      int    i0      = 0;     // the first fitted point
+      double qrg_max = 0e0;
+      bool   ok      = false; // the result
+      double Rg      = 0e0;
+   };
+   vector < curve >      curves;
+   vector < job >        jobs;
+   double                end_sd  = 0e0;   // the settings for the splice and the reliable limit
+   double                rel     = 0e0;
+   std::atomic < int >   next { 0 };
+   std::atomic < int >   done { 0 };
+   std::atomic < bool >  stop { false };
+};
+
+class us_upturn_check_thread : public QThread
+{
+   public:
+      us_upturn_check_thread( std::shared_ptr < us_upturn_check > check ) : check( check ) {}
+
+   protected:
+      void run() override
+      {
+         while ( !check->stop.load() )
+         {
+            int i = check->next.fetch_add( 1 );
+            if ( i >= (int) check->jobs.size() )
+            {
+               break;
+            }
+            us_upturn_check::job         & job = check->jobs[ i ];
+            const us_upturn_check::curve & c   = check->curves[ job.k ];
+            us_upturn_curve    curve = { c.q, c.I, c.s, job.i0, job.qrg_max };
+            us_upturn_solution sol;
+            bool               dominated = false;
+            QString            msg;
+            job.ok = us_upturn_fit( curve, c.have_err, sol, dominated, msg ) && !dominated;
+            if ( job.ok )
+            {
+               int    i_end;
+               int    m         = sol.i1 - job.i0 + 1;
+               double noise_fit = sqrt( us_upturn_chi2( &sol.p[ 0 ], us_upturn_fitted( curve ), m ) / (double) max( 1, m - sol.npar ) );
+               job.Rg = exp( sol.p[ 1 ] );
+               job.ok =
+                  !us_upturn_is_upturn( us_upturn_large( c.q[ job.i0 ], &sol.p[ 0 ] ), us_upturn_solute( c.q[ job.i0 ], &sol.p[ 0 ] ),
+                                        c.have_err ? c.s[ job.i0 ] : noise_fit ) ||
+                  us_upturn_reliable( curve, c.have_err, sol, noise_fit, check->end_sd, check->rel, i_end ) < i_end;
+            }
+            check->done.fetch_add( 1 );
+         }
+      }
+
+   private:
+      std::shared_ptr < us_upturn_check > check;
+};
+
 // fields of the csv file: a text in double quotes (those in it doubled); a number with 8 digits
 static QString us_upturn_csv_text( const QString & text )
 {
@@ -413,6 +730,9 @@ US_Hydrodyn_Saxs_Buffer_Upturn::US_Hydrodyn_Saxs_Buffer_Upturn(
    USglobal = new US_Config();
    setPalette( PALET_FRAME );
    setWindowTitle( us_tr( "US-SOMO: SAXS Data Utility : Upturn correction" ) );
+
+   check_timer = new QTimer( this );
+   connect( check_timer, SIGNAL( timeout() ), SLOT( check_progress() ) );
 
    setupGUI();
 
@@ -454,6 +774,7 @@ US_Hydrodyn_Saxs_Buffer_Upturn::US_Hydrodyn_Saxs_Buffer_Upturn(
 
 US_Hydrodyn_Saxs_Buffer_Upturn::~US_Hydrodyn_Saxs_Buffer_Upturn()
 {
+   stop_check();
 }
 
 QTableWidgetItem * US_Hydrodyn_Saxs_Buffer_Upturn::cell( const QString & text, bool numeric )
@@ -527,7 +848,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
          le_q_from->setCursorPosition( 0 );
       }
    }
-   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom], marked in the plot (fit start) when above the curve's first point.\n"
+   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom], marked in the plot (fit start).\n"
                                  "At first it is the first q of the curves (the lowest one, when they differ); empty: each curve's first point" ) );
    le_qrg   ->setToolTip( us_tr( "The fit ends at q = this / (the solute's fitted Rg): the end of its Guinier range" ) );
    le_end_sd->setToolTip( us_tr( "The upturn is subtracted below the q from which it stays under this many of the data's standard deviations\n"
@@ -836,6 +1157,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::event( QEvent * e )
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
 {
+   stop_check();
    lbl_status->setText( us_tr( "Settings changed: press Fit to update." ) );
    pb_make->setEnabled( false );
 }
@@ -919,32 +1241,40 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::common_start( double & q_start )
 }
 
 // fit one curve; the fit range starts at "Fit from q" and ends at q = ( q Rg ) / Rg, iterated as Rg changes
+// the SDs to fit with: the curve's, or 1 and false when it has none or not all of them are positive
+bool US_Hydrodyn_Saxs_Buffer_Upturn::errors( const QString & file, vector < double > & s )
+{
+   int n = (int) buffer->f_qs[ file ].size();
+   if ( buffer->f_errors.count( file ) && (int) buffer->f_errors[ file ].size() == n )
+   {
+      s = buffer->f_errors[ file ];
+      bool have_err = true;
+      for ( int i = 0; i < n; i++ )
+      {
+         have_err = have_err && s[ i ] > 0e0;
+      }
+      if ( have_err )
+      {
+         return true;
+      }
+   }
+   s.assign( n, 1e0 );
+   return false;
+}
+
 bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result & r )
 {
    r = fit_result();
    const vector < double > & q = buffer->f_qs[ file ];
    const vector < double > & I = buffer->f_Is[ file ];
    int n = (int) q.size();
-   bool have_err = buffer->f_errors.count( file ) && (int) buffer->f_errors[ file ].size() == n;
    if ( n < 20 )
    {
       r.msg = us_tr( "too few points" );
       return false;
    }
-   vector < double > s( n, 1e0 );
-   if ( have_err )
-   {
-      s = buffer->f_errors[ file ];
-      for ( int i = 0; i < n; i++ )
-      {
-         if ( !( s[ i ] > 0e0 ) )
-         {
-            have_err = false;
-            s.assign( n, 1e0 );
-            break;
-         }
-      }
-   }
+   vector < double > s;
+   bool have_err = errors( file, s );
 
    bool   ok;
    double q_from = le_q_from->text().toDouble( &ok );
@@ -969,223 +1299,25 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       return false;
    }
 
-   double q_to = min( 0.06, q[ n - 1 ] );
-   if ( q_to <= q[ i0 + 11 ] )
+   r.i_from = i0;
+   us_upturn_curve    curve = { q, I, s, i0, qrg_max };
+   us_upturn_solution sol;
+   bool               dominated = false;
+   if ( !us_upturn_fit( curve, have_err, sol, dominated, r.msg ) )
    {
-      q_to = q[ min( n - 1, i0 + 40 ) ];
+      return false;
    }
-
-   vector < double > best;
-   double best_chi2 = 1e300;
-   int    i1        = i0;
-   bool   settled   = false;
-   us_upturn_curve curve = { q, I, s, i0, qrg_max };
-   for ( int iter = 0; iter < 5; iter++ )
-   {
-      i1 = i0;
-      while ( i1 + 1 < n && q[ i1 + 1 ] <= q_to )
-      {
-         i1++;
-      }
-      int m = i1 - i0 + 1;
-      us_upturn_data d;
-      d.q = &q[ i0 ];
-      d.I = &I[ i0 ];
-      d.s = &s[ i0 ];
-
-      vector < vector < double > > starts;
-      if ( best.size() )
-      {
-         starts.push_back( best );
-      }
-      us_upturn_starts( curve, q_to, starts );
-
-      best_chi2 = 1e300;
-      for ( int k = 0; k < (int) starts.size(); k++ )
-      {
-         vector < double > p = starts[ k ];
-         LM::lm_control_struct control = LM::lm_control_double;
-         control.printflags = 0;
-         control.maxcall    = 300;
-         LM::lm_status_struct status;
-         LM::lm_use_norm = LM::lm_enorm;
-         LM::lmmin( UPT_NPAR, &p[ 0 ], m, (const void *) &d, us_upturn_eval,
-                    (const LM::lm_control_struct *) &control, &status, 0 );
-         double c2 = us_upturn_chi2( &p[ 0 ], d, m );
-         if ( std::isfinite( c2 ) && c2 < best_chi2 )
-         {
-            best_chi2 = c2;
-            best      = p;
-         }
-      }
-      if ( !best.size() )
-      {
-         r.msg = us_tr( "the fit failed" );
-         return false;
-      }
-      double G, Rg, Ga, Ra, Ba, Pa;
-      us_upturn_par( &best[ 0 ], G, Rg, Ga, Ra, Ba, Pa );
-      double q_new = qrg_max / Rg;
-      q_new = max( q_new, q[ min( n - 1, i0 + 11 ) ] );
-      q_new = min( q_new, q[ n - 1 ] );
-      if ( fabs( q_new - q_to ) < 0.01 * q_to )
-      {
-         q_to    = q_new;
-         settled = true;
-         break;
-      }
-      q_to = q_new;
-   }
-
-   bool dominated = false;
-
-   // The two terms can take each other's place, and each such solution then has its own fit range, in which it can fit as well
-   // as the right one. The solution above is kept when it can be used and no other one fits clearly better. The others: the
-   // same one with its range settled, the solute alone, the large scatterer without its power law from several sizes, and the
-   // best of those with a power law added; when none can be used, also the starting points above, each with its own range.
-   {
-      us_upturn_solution sol;
-      sol.p  = best;
-      sol.i1 = us_upturn_last( curve, q_to );
-      bool have_sol = us_upturn_usable( curve, sol );
-      if ( have_sol && !settled )
-      {
-         us_upturn_solution one;
-         have_sol = us_upturn_settle( curve, best, UPT_NPAR, q_to, one ) && us_upturn_gain( curve, one, sol ) <= UPT_MIN_CHI2_GAIN;
-         if ( have_sol )
-         {
-            sol = one;
-         }
-      }
-      const us_upturn_solution first = sol;
-      const bool first_usable = have_sol;
-
-      double q_first = min( 0.06, q[ n - 1 ] );
-      if ( q_first <= q[ i0 + 11 ] )
-      {
-         q_first = q[ min( n - 1, i0 + 40 ) ];
-      }
-      vector < vector < double > > starts;
-      us_upturn_starts( curve, q_first, starts );
-
-      us_upturn_solution alone;
-      bool have_alone = us_upturn_settle( curve, starts[ 0 ], UPT_NPAR_SOLUTE, q_first, alone );
-
-      // the large scatterer without its power law. The solute alone comes out too large when there is an upturn, so also from
-      // smaller ones (each with its longer range), with a large scatterer 2.5 times the solute; and from a few fixed sizes
-      us_upturn_solution two;
-      bool have_two = false;
-      double smaller[] = { 1e0, 0.8, 0.6 };
-      double sizes  [] = { 50e0, 150e0, 400e0, 1000e0 };
-      for ( int k = 0; k < 7; k++ )
-      {
-         vector < double > p = starts[ 0 ];
-         double q_start = q_first;
-         if ( k < 3 )
-         {
-            if ( have_alone )
-            {
-               p[ 0 ] = alone.p[ 0 ];
-               p[ 1 ] = alone.p[ 1 ];
-            }
-            p[ 0 ] += log( smaller[ k ] );
-            p[ 1 ] += log( smaller[ k ] );
-            p[ 2 ]  = p[ 0 ] + log( k ? 1e0 / smaller[ k ] - 1e0 : 0.1 );
-            p[ 3 ]  = p[ 1 ] + log( 2.5 );
-            q_start = min( qrg_max / exp( p[ 1 ] ), q[ n - 1 ] );
-         }
-         else
-         {
-            p[ 3 ] = log( sizes[ k - 3 ] );
-         }
-         us_upturn_solution one;
-         if ( us_upturn_settle( curve, p, UPT_NPAR_GUINIER, q_start, one ) &&
-              ( !have_two || us_upturn_better( curve, two, one ) ) )
-         {
-            two      = one;
-            have_two = true;
-         }
-      }
-
-      us_upturn_solution three;
-      bool have_three = false;
-      if ( have_two )
-      {
-         vector < double > p = two.p;
-         double qp = q[ i0 ] > 0e0 ? q[ i0 ] : q[ i0 + 1 ];
-         double x  = erf( qp * exp( p[ 3 ] ) / sqrt( 6e0 ) );
-         p[ 4 ]    = p[ 2 ] + log( 0.1 ) - 3e0 * log( x * x * x / qp );
-         p[ 5 ]    = log( 2e0 / 1.5e0 );
-         have_three = std::isfinite( p[ 4 ] ) && us_upturn_settle( curve, p, UPT_NPAR, q[ two.i1 ], three );
-      }
-      if ( !have_sol && !have_three )
-      {
-         for ( int k = 0; k < (int) starts.size(); k++ )
-         {
-            us_upturn_solution one;
-            if ( us_upturn_settle( curve, starts[ k ], UPT_NPAR, q_first, one ) &&
-                 ( !have_three || us_upturn_better( curve, three, one ) ) )
-            {
-               three      = one;
-               have_three = true;
-            }
-         }
-      }
-
-      // from the simplest: one with more terms has to fit clearly better
-      const us_upturn_solution * others[] = { have_alone ? &alone : 0, have_two ? &two : 0, have_three ? &three : 0 };
-      for ( int k = 0; k < 3; k++ )
-      {
-         if ( !others[ k ] || ( have_sol && us_upturn_gain( curve, sol, *others[ k ] ) <= UPT_MIN_CHI2_GAIN ) )
-         {
-            continue;
-         }
-         // not in place of a first solution that can not be used but fits clearly better: then the data have no such solute. One
-         // that also fits a longer range was not adjusted to the shared one, so there a smaller difference is clear; one with more
-         // than twice the range stays unless it fits clearly worse
-         double q_other = q[ others[ k ]->i1 ];
-         double allowed = ( q[ first.i1 ] > 2e0 * q_other ? -1e0 : ( q[ first.i1 ] > q_other ? 0.5 : 1e0 ) ) * UPT_MIN_CHI2_GAIN;
-         if ( first_usable || us_upturn_gain( curve, *others[ k ], first ) <= allowed )
-         {
-            sol      = *others[ k ];
-            have_sol = true;
-         }
-      }
-      double large  = us_upturn_large ( q[ i0 ], &sol.p[ 0 ] );
-      double solute = us_upturn_solute( q[ i0 ], &sol.p[ 0 ] );
-      bool   upturn = us_upturn_is_upturn( large, solute, have_err ? s[ i0 ] : us_upturn_noise( curve, sol ) );
-      if ( !have_sol )
-      {
-         // the first solution, when it has no upturn, or shows that there is no solute to separate
-         dominated = upturn && us_upturn_large( q[ sol.i1 ], &sol.p[ 0 ] ) >= us_upturn_solute( q[ sol.i1 ], &sol.p[ 0 ] );
-         if ( !std::isfinite( large ) || !std::isfinite( solute ) || ( upturn && !dominated ) )
-         {
-            r.msg = us_tr( "the fit failed: the solute and the large scatterer can not be told apart" );
-            return false;
-         }
-      }
-      // without an upturn, the solute alone when it fits as well: the fit can also split the solute between the two terms
-      else if ( !upturn && have_alone && us_upturn_gain( curve, sol, alone ) > -UPT_MIN_CHI2_GAIN )
-      {
-         sol = alone;
-      }
-      best   = sol.p;
-      q_to   = q[ sol.i1 ];
-      r.npar = sol.npar;
-   }
+   vector < double > best = sol.p;
+   r.npar = sol.npar;
 
    // the final range
-   i1 = i0;
-   while ( i1 + 1 < n && q[ i1 + 1 ] <= q_to )
-   {
-      i1++;
-   }
-   int m = i1 - i0 + 1;
+   int i1 = sol.i1;
+   int m  = i1 - i0 + 1;
    us_upturn_data d;
    d.q = &q[ i0 ];
    d.I = &I[ i0 ];
    d.s = &s[ i0 ];
-   best_chi2 = us_upturn_chi2( &best[ 0 ], d, m );
+   double best_chi2 = us_upturn_chi2( &best[ 0 ], d, m );
 
    r.ok         = true;
    r.par        = best;
@@ -1306,30 +1438,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       return true;
    }
 
-   // the splice: subtract below the point from which the term stays under the threshold (in the data's
-   // standard deviations), but at least up to the end of the fit
-   double end_sd = splice_factor();
-   int last_big = i0;
-   for ( int i = i0; i < n; i++ )
-   {
-      double noise = have_err ? s[ i ] : sqrt( r.chi2r );
-      if ( r.large[ i ] >= end_sd * noise )
-      {
-         last_big = i;
-      }
-   }
-   r.i_end = min( n, max( last_big + 1, i1 + 1 ) );
-
-   // reliable from the point above which the term stays at most rel times the solute's intensity
-   double rel = rel_fraction();
-   r.i_reliable = i0;
-   for ( int i = i0; i < r.i_end; i++ )
-   {
-      if ( r.large[ i ] > rel * r.solute[ i ] )
-      {
-         r.i_reliable = i + 1;
-      }
-   }
+   r.i_reliable = us_upturn_reliable( curve, have_err, sol, sqrt( r.chi2r ), splice_factor(), rel_fraction(), r.i_end );
    if ( dominated || r.i_reliable >= r.i_end )
    {
       r.msg = us_tr( "the upturn dominates the whole fitted range: no reliable correction" );
@@ -1386,6 +1495,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
 {
+   stop_check();
    results.clear();
    int n_corr = 0;
    int n_poor = 0;
@@ -1431,21 +1541,206 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
             n_poor += r.poor ? 1 : 0;
          }
       }
-      // the outcome and each note on a line of its own (the main window gets the one-line message)
-      QString result = r.msg_lines.size() ? r.msg_lines.join( "\n" ) : r.msg;
-      QTableWidgetItem * it_result = cell( result, false );
-      it_result->setToolTip( result );
-      t_results->setItem( k, 10, it_result );
+      show_result( k );
    }
    split_pending = true;
    size_table();
-   lbl_status->setText( QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() )
-                        + ( n_poor
-                            ? QString( us_tr( " %1 of them poorly determined: the term's SD is above half the corrected I(q) "
-                                              "above the reliable limit (see the table)." ) ).arg( n_poor )
-                            : QString( "" ) ) );
+   fit_status = QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() )
+      + ( n_poor
+          ? QString( us_tr( " %1 of them poorly determined: the term's SD is above half the corrected I(q) "
+                            "above the reliable limit (see the table)." ) ).arg( n_poor )
+          : QString( "" ) );
+   lbl_status->setText( fit_status );
    pb_make->setEnabled( n_corr > 0 );
    show_curve( cmb_curve->currentIndex() );
+   start_check();
+}
+
+void US_Hydrodyn_Saxs_Buffer_Upturn::show_result( int k )
+{
+   // the outcome and each note on a line of its own (the main window gets the one-line message)
+   const fit_result & r = results[ files[ k ] ];
+   QString result = r.msg_lines.size() ? r.msg_lines.join( "\n" ) : r.msg;
+   QTableWidgetItem * it_result = cell( result, false );
+   it_result->setToolTip( result );
+   t_results->setItem( k, 10, it_result );
+}
+
+void US_Hydrodyn_Saxs_Buffer_Upturn::start_check()
+{
+   stop_check();
+   double qrg_max = le_qrg->text().toDouble();
+   // q Rg as set times these, with three digits (for 1.3: 1.1, 1.2, 1.25, 1.4 and 1.5); the first point raised by these fractions of
+   // the fitted range
+   const double qrgs [] = { 0.846, 0.923, 0.962, 1.077, 1.154 };
+   const double froms[] = { 0.06, 0.15 };
+
+   std::shared_ptr < us_upturn_check > c = std::make_shared < us_upturn_check >();
+   c->curves.resize( files.size() );
+   c->end_sd = splice_factor();
+   c->rel    = rel_fraction();
+   for ( int k = 0; k < (int) files.size(); k++ )
+   {
+      const fit_result & r = results[ files[ k ] ];
+      if ( r.i_from < 0 )
+      {
+         continue;
+      }
+      us_upturn_check::curve & d = c->curves[ k ];
+      d.q        = buffer->f_qs[ files[ k ] ];
+      d.I        = buffer->f_Is[ files[ k ] ];
+      d.have_err = errors( files[ k ], d.s );
+      us_upturn_check::job job;
+      job.k  = k;
+      job.i0 = r.i_from;
+      for ( double f : qrgs )
+      {
+         job.qrg_max = QString::number( f * qrg_max, 'g', 3 ).toDouble();
+         c->jobs.push_back( job );
+      }
+      job.qrg_max = qrg_max;
+      int    n     = (int) d.q.size();
+      double q_end = r.par.size() ? r.q_fit_to : min( 0.06, d.q[ n - 1 ] );
+      for ( double f : froms )
+      {
+         int i = r.i_from;
+         while ( i < n && d.q[ i ] < d.q[ r.i_from ] + f * ( q_end - d.q[ r.i_from ] ) )
+         {
+            i++;
+         }
+         if ( i > job.i0 && i <= n - 12 )
+         {
+            job.i0 = i;
+            c->jobs.push_back( job );
+         }
+      }
+   }
+   if ( !c->jobs.size() )
+   {
+      return;
+   }
+   check = c;
+   int threads = max( 1, min( (int) USglobal->config_list.numThreads, (int) c->jobs.size() ) );
+   for ( int i = 0; i < threads; i++ )
+   {
+      QThread * t = new us_upturn_check_thread( c );
+      connect( t, SIGNAL( finished() ), t, SLOT( deleteLater() ) );
+      t->start();
+   }
+   pb_make->setEnabled( false );
+   check_timer->start( 100 );
+   check_status = lbl_status->text();
+   check_progress();
+}
+
+void US_Hydrodyn_Saxs_Buffer_Upturn::stop_check()
+{
+   check_timer->stop();
+   if ( check )
+   {
+      check->stop = true;
+      check.reset();
+   }
+}
+
+void US_Hydrodyn_Saxs_Buffer_Upturn::check_progress()
+{
+   if ( !check )
+   {
+      return;
+   }
+   int  done = check->done.load();
+   int  jobs = (int) check->jobs.size();
+   // (not in place of a message about the other settings)
+   bool show = lbl_status->text() == check_status;
+   if ( done < jobs )
+   {
+      if ( show )
+      {
+         lbl_status->setText( fit_status + QString( us_tr( " Checking the stability: %1 of %2 fits done." ) ).arg( done ).arg( jobs ) );
+         check_status = lbl_status->text();
+      }
+      return;
+   }
+   std::shared_ptr < us_upturn_check > c = check;
+   stop_check();
+
+   int n_unstable = 0;
+   int n_corr     = 0;
+   for ( int k = 0; k < (int) files.size(); k++ )
+   {
+      fit_result & r = results[ files[ k ] ];
+      n_corr += r.ok && r.upturn ? 1 : 0;
+      double qrg_lo  = 1e300;
+      double qrg_hi  = 0e0;
+      double q_from  = 0e0;
+      for ( const us_upturn_check::job & job : c->jobs )
+      {
+         if ( job.k != k )
+         {
+            continue;
+         }
+         r.n_other++;
+         qrg_lo = min( qrg_lo, job.qrg_max );
+         qrg_hi = max( qrg_hi, job.qrg_max );
+         q_from = max( q_from, c->curves[ k ].q[ job.i0 ] );
+         if ( !job.ok )
+         {
+            r.n_other_bad++;
+            continue;
+         }
+         r.Rg_lo = r.Rg_hi > 0e0 ? min( r.Rg_lo, job.Rg ) : job.Rg;
+         r.Rg_hi = max( r.Rg_hi, job.Rg );
+      }
+      int n_good = r.n_other - r.n_other_bad;
+      r.unstable = r.ok
+         ? r.n_other_bad > 0 ||
+           ( n_good && ( r.Rg_lo < ( 1e0 - UPT_MAX_RG_CHANGE ) * r.Rg || r.Rg_hi > ( 1e0 + UPT_MAX_RG_CHANGE ) * r.Rg ) )
+         : n_good > 0;
+      if ( !r.unstable )
+      {
+         continue;
+      }
+      n_unstable++;
+      QString ranges = QString( us_tr( "up to q Rg %1 to %2" ) ).arg( qrg_lo ).arg( qrg_hi );
+      if ( q_from > c->curves[ k ].q[ r.i_from ] )
+      {
+         ranges += QString( us_tr( ", or from q up to %1" ) ).arg( q_from, 0, 'g', 3 );
+      }
+      r.unstable_text = QString( us_tr( "unstable: with other fit ranges (%1) " ) ).arg( ranges );
+      if ( n_good )
+      {
+         r.unstable_text += QString( us_tr( "the solute's Rg is %1 to %2 A" ) ).arg( r.Rg_lo, 0, 'f', 1 ).arg( r.Rg_hi, 0, 'f', 1 );
+         if ( r.n_other_bad )
+         {
+            r.unstable_text += QString( us_tr( ", and %1 of %2 fits have no result" ) ).arg( r.n_other_bad ).arg( r.n_other );
+         }
+      }
+      else
+      {
+         r.unstable_text += us_tr( "there is no result" );
+      }
+      if ( !r.msg_lines.size() )
+      {
+         r.msg_lines << r.msg;
+      }
+      r.msg_lines << r.unstable_text;
+      r.msg += "; " + r.unstable_text;
+      show_result( k );
+   }
+   if ( n_unstable )
+   {
+      split_pending = true;
+      size_table();
+   }
+   if ( show )
+   {
+      lbl_status->setText( fit_status
+                           + ( n_unstable
+                               ? QString( us_tr( " %1 curve(s) unstable: the solute's Rg depends on the fit range (see the table)." ) ).arg( n_unstable )
+                               : us_tr( " No curve depends on the fit range." ) ) );
+   }
+   pb_make->setEnabled( n_corr > 0 );
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::clear_plot()
@@ -1607,12 +1902,24 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
       }
       add_marker( r.q_fit_to, Qt::green, at_fit_end ? us_tr( "fit end = splice" ) : us_tr( "fit end" ) );
    }
-   // Fit from q, as entered (before Fit is pressed too), when above the curve's first point
+   plot->setAxisAutoScale( QwtPlot::xBottom );
+   // Fit from q, as entered (before Fit is pressed too), also below the curve's first point (q = 0 is not on the logarithmic axis)
    bool   from_ok = false;
    double q_from  = le_q_from->text().trimmed().toDouble( &from_ok );
-   if ( from_ok && n_show > 0 && q_from > q[ 0 ] && q_from <= q[ n_show - 1 ] )
+   if ( from_ok && n_show > 0 && q_from > 0e0 && q_from <= q[ n_show - 1 ] )
    {
       add_marker( q_from, Qt::green, us_tr( "fit start" ) );
+      // the axis has whole decades; down to this one's when it is below the data's
+      int i_first = 0;
+      while ( i_first < n_show - 1 && !( q[ i_first ] > 0e0 ) )
+      {
+         i_first++;
+      }
+      double decade = floor( log10( q_from ) );
+      if ( decade < floor( log10( q[ i_first ] ) ) )
+      {
+         plot->setAxisScale( QwtPlot::xBottom, pow( 10e0, decade ), pow( 10e0, ceil( log10( q[ n_show - 1 ] ) ) ) );
+      }
       plot_markers.back()->setLabelAlignment( Qt::AlignRight | Qt::AlignVCenter );   // the other labels are at the top or the bottom
    }
    double q_start = 0e0;
@@ -1622,7 +1929,6 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
       plot_markers.back()->setLabelAlignment( Qt::AlignRight | Qt::AlignBottom );   // clear of the reliable limit's label
    }
    plot->setTitle( QwtText( file, QwtText::PlainText ) );
-   plot->setAxisAutoScale( QwtPlot::xBottom );
    plot->setAxisScale( QwtPlot::yLeft, y_lo, y_hi );
    plot->replot();
 }
@@ -1904,6 +2210,10 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
                .arg( r.Ra / r.Rg, 0, 'f', 1 );
          }
       }
+      if ( r.unstable )
+      {
+         below += "; " + r.unstable_text;
+      }
       if ( copy_only )
       {
          buffer->f_header[ name ] = QString( us_tr( " Upturn correction: %1 has no upturn; copied unchanged%2" ) ).arg( file ).arg( below );
@@ -1980,6 +2290,8 @@ QString US_Hydrodyn_Saxs_Buffer_Upturn::csv_header()
       "\"Large scatterer I(0)\",\"Large scatterer Rg [A]\",\"Large scatterer Rg determined\","
       "\"Power-law amplitude\",\"Power-law slope\",\"Reduced chi^2\",\"Reliable from q [1/A]\","
       "\"Subtracted below q [1/A]\",\"Largest term SD / corrected I\",\"Largest term SD / corrected I at q [1/A]\","
+      "\"Other fit ranges tried\",\"Other fit ranges without a result\","
+      "\"Solute Rg with other fit ranges: lowest [A]\",\"Solute Rg with other fit ranges: highest [A]\","
       // the copy
       "\"Copy from q [1/A]\",\"Points cut\",\"Points with SD increased\",\"SD increases limited\",\"Result\"";
 }
@@ -2009,6 +2321,8 @@ QString US_Hydrodyn_Saxs_Buffer_Upturn::csv_results( const QString & file )
    {
       v << "";
    }
+   v << ( r.n_other ? QString::number( r.n_other ) : QString( "" ) ) << ( r.n_other ? QString::number( r.n_other_bad ) : QString( "" ) )
+     << ( r.Rg_hi > 0e0 ? us_upturn_csv_num( r.Rg_lo ) : QString( "" ) ) << ( r.Rg_hi > 0e0 ? us_upturn_csv_num( r.Rg_hi ) : QString( "" ) );
    return v.join( "," );
 }
 

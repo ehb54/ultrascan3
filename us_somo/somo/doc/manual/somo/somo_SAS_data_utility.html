@@ -414,8 +414,8 @@ clearly better over the <i>q</i> range they share, it is used instead. When ther
 than one that can not be used, the <b><i>Result</i></b> says that the upturn dominates the whole fitted range or that the
 fit failed, and no copy is made. When the window opens, <b><i>Fit from q</i></b> shows the first <i>q</i> of the
 curves. When they start at different <i>q</i>, it shows the lowest one, and each curve is still fitted from its own first point,
-as it is when the field is empty. A <b><i>Fit from q</i></b> above the curve's first point is marked in the plot
-(<i>fit start</i>) as soon as it is entered. A point at <i>q</i> = 0 is fitted too, but the plot can not show it, as
+as it is when the field is empty. The plot marks the value of <b><i>Fit from q</i></b> (<i>fit start</i>) as soon as it is
+entered, also when it is below the curve's first point. A point at <i>q</i> = 0 is fitted too, but the plot can not show it or mark it, as
 its <i>q</i> axis is logarithmic. The large scatterer's radius of gyration is measured by its Guinier
 region, about <i>q R<sub>a</sub></i> &lt; 1.3: when <i>R<sub>a</sub></i> times the first fitted <i>q</i> is above
 1.3, that region lies below the fitted data, and <i>R<sub>a</sub></i> is set by where the model's term turns into
@@ -440,6 +440,16 @@ the solute's <i>R<sub>g</sub></i> and <i>I</i>(0) can be wrong by more than thei
 protein with an <i>R<sub>g</sub></i> of 15.0 &Aring; mixed with 5% of its decamers, the solute's <i>R<sub>g</sub></i> came out between
 15.1 and 15.4 &Aring; with elongated decamers (<i>R<sub>g</sub></i> 134 &Aring;), but between 12.6 and 14.0 &Aring; with
 compact ones (<i>R<sub>g</sub></i> 35 &Aring;).
+<p>
+<b>Stability check.</b> The result can also depend on the range of the fit, when different solutions fit the data about equally well. After
+each fit, which is shown first, the fit of each curve is therefore repeated with seven other ranges: five with other values of <b><i>up to q Rg</i></b>,
+from about 15% below to 15% above the one set (1.1, 1.2, 1.25, 1.4 and 1.5 for 1.3), and two that start at a higher <i>q</i>, 6% and 15% into the
+fitted range. When the solute's <i>R<sub>g</sub></i> changes by more than 5%, or some of these fits have no result, the <b><i>Result</i></b>, the status
+line and the copy's header say that the curve is <i>unstable</i>, with the lowest and the highest <i>R<sub>g</sub></i> found. For a fit that has no result, they say so when
+other ranges have one. The values in the table and the corrected copy are always those of the range set. For example, for 5% of compact decamers mixed with the protein above
+(simulated, with noise), <i>R<sub>g</sub></i> was 19.6 &Aring; with 1.1, 17.2 &Aring; with 1.25 and 13.5 &Aring; with 1.3. A curve that is not marked as unstable can
+still be wrong, when the model does not describe it. The check runs on as many threads as set in the SOMO configuration, and
+the status line shows its progress; <b><i>Make corrected copies</i></b> becomes active when it is done.
 <p>
 <center>
 <img SRC="Upturn_corr1.png" ALT="The upturn window with lysozyme dilution series analysis" width="900">
@@ -503,6 +513,8 @@ each selected curve, also for those without an upturn and those whose fit failed
 <i>I</i>(0) and power-law amplitude (<i>G<sub>a</sub></i> and <i>B<sub>a</sub></i> in the formula; 0 for a term that is not in the solution
 used, whose size or slope is then empty), whether its <i>R<sub>g</sub></i> is determined (<i>yes</i> or <i>no</i>),
 and the <i>q</i> at which the term's uncertainty is largest compared with the corrected intensity;
+<li>from the stability check, the number of other fit ranges tried, how many of them had no result, and the lowest and the
+highest <i>R<sub>g</sub></i> of the solute in the others;
 <li>the first <i>q</i> of the copy, and the number of points cut below it, with their standard deviation increased, and with
 that increase limited;
 <li>the <b><i>Result</i></b>.
@@ -1082,7 +1094,9 @@ names differ only by a frame number, <tt>_</tt><i>first</i><tt>-</tt><i>last</i>
 (<i>e.g.</i> <tt>lyz_avgp_00010-00050</tt>)</td></tr>
 <tr><td>Concentration normalized average</td><td>common prefix + <tt>cnavgp</tt> or <tt>cnavgs</tt> (and <tt>d</tt>,
 as for the average) + common suffix, with the frame range as for the average</td></tr>
-<tr><td>Weighted sum</td><td>common prefix + <tt>wsum</tt> + common suffix</td></tr>
+<tr><td>Weighted sum</td><td>common prefix + <tt>wsum_</tt> + the weight and the rest of the name of each curve + common suffix
+(<i>e.g.</i> <tt>lyso_wsum_0_95-monomer_0_05-decamer_avgp</tt> for 0.95 x <tt>lyso_monomer_avgp</tt> + 0.05 x <tt>lyso_decamer_avgp</tt>); with more
+than four curves, or when this name would be longer than 200 characters, common prefix + <tt>wsum</tt> + common suffix</td></tr>
 <tr><td>Normalize</td><td><i>name</i><tt>_n</tt></td></tr>
 <tr><td>Check dilutions</td><td><i>name</i><tt>_dc</tt></td></tr>
 <tr><td>Upturn correction</td><td><i>name</i><tt>_upc</tt></td></tr>

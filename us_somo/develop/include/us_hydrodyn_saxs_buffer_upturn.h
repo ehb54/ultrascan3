@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QSplitter>
+#include <QTimer>
 #include <QCloseEvent>
 #include <qwt_plot.h>
 #include <qwt_plot_curve.h>
@@ -18,9 +19,12 @@
 #include <qwt_plot_grid.h>
 
 #include <map>
+#include <memory>
 #include <vector>
 
 using namespace std;
+
+struct us_upturn_check;
 
 // SAS Data Utility "Upturn corr": removes a low-q upturn caused by a small amount of large scatterers.
 // Each curve's low-q region is fitted, one curve at a time, with a Guinier term for the solute plus a
@@ -35,6 +39,8 @@ using namespace std;
 // upturn is copied unchanged, and the points kept below a curve's reliable limit have their errors increased by how
 // far the term exceeds the reliable fraction of the solute's intensity, at most to a multiple of the error at that limit.
 // Making the copies can also save a csv file: a row for each curve with the settings, the results and its copy.
+// After each fit, a stability check repeats it with other fit ranges, on threads of their own: a curve whose solute Rg
+// depends on the range is flagged as unstable.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
 {
@@ -74,6 +80,14 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
          bool              close       = false; // with an upturn, Ra below 3 Rg: the two terms can not be separated reliably
          int               npar        = 6;     // the fitted parameters: 4 without a power law, 2 without a large scatterer
          QStringList       msg_lines;    // with an upturn, the Result's lines: the outcome, then each note (msg joins them)
+         int               i_from      = -1;    // the first fitted point; -1: the data or the settings can not be fitted
+         // the stability check: the same fit with other ranges
+         int               n_other     = 0;     // how many
+         int               n_other_bad = 0;     // those without a result
+         double            Rg_lo       = 0e0;   // the solute's lowest and highest Rg in the others
+         double            Rg_hi       = 0e0;
+         bool              unstable    = false; // Rg changes by more than 5%, or some have no result; with no result here: some have one
+         QString           unstable_text;
       };
 
    private:
@@ -109,9 +123,17 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QString                         csv_file;                         // the last one saved, offered again
       QPushButton *                   pb_close;
       bool                            sizing_table;                     // size_table() running
+      std::shared_ptr < us_upturn_check > check;                        // the stability check running, if any
+      QTimer *                        check_timer;
+      QString                         fit_status;                       // the status line's text from the fit
+      QString                         check_status;                     // the status line as the check last set it
 
       void                            setupGUI();
       bool                            fit_one( const QString & file, fit_result & r );
+      bool                            errors( const QString & file, vector < double > & s ); // the SDs to fit with; false: 1, without errors
+      void                            show_result( int k );             // the Result of a curve in the table
+      void                            start_check();
+      void                            stop_check();
       void                            clear_plot();
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
       double                          rel_fraction();                   // le_rel, 0.25 when not valid
@@ -124,6 +146,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
 
    private slots:
       void                            fit();
+      void                            check_progress();                 // the stability check's progress, and its results at the end
       void                            make();
       void                            show_curve( int );
       void                            inputs_changed();
