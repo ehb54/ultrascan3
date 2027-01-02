@@ -2354,6 +2354,11 @@ static int nnls_noise_t( const int                noisflag,
    {
       out_active->clear();
    }
+   // Also with no columns, and before the inputs are changed
+   if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
+   {
+      return 3;
+   }
 
    // Project data and simulations onto the complement of the noise
    //  subspace (data rows only)
