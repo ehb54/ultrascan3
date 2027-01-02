@@ -26,7 +26,7 @@ typedef struct work_packet_pc_s
    int     depth;      //!< depth (0->fit, 1->alpha-scan)
    int     state;      //!< state flag (0-3 for READY,RUNNING,COMPLETE,ABORTED)
    int     noisf;      //!< noise flag (0-3 for NONE,TI,RI,BOTH)
-   int                            nnls_cols = -1; //!< fitted A-matrix columns for alpha scan (< 0 uses isolutes.size())
+   int                            nnls_cols = -1;   //!< fitted A-matrix columns for alpha scan (< 0 uses isolutes.size())
    bool                           refit_ok  = true; //!< false if the saved A,B do not fit the counts
 
    double  str_y;      //!< model start y value
