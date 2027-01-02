@@ -80,6 +80,11 @@ class US_AnalysisControl2D : public US_WidgetsDialog
       //!        names (see US_ReporterGMP for that struct's use).
       void      apply_auto_fit_params( const QMap<QString, QString>& params );
 
+      //! \brief Stop any fit, norm calculation or optimality check and close,
+      //! without delivering anything more to the main window. For when the data
+      //! or solution the controls were opened with has changed.
+      void      abandon();
+
       US_Model  model2 ;
       //void calculate_norms( US_Model& ) ;
       void set_comp_attr     ( US_Model::SimulationComponent&,
@@ -106,6 +111,8 @@ class US_AnalysisControl2D : public US_WidgetsDialog
       void norm_complete( WorkerThreadCalcNorm* );
 
    private:
+      friend class US_2dsaAnalysisControlGuiTest;
+
       QList< SS_DATASET* >&            dsets;
       US_Model                         cusmodel;
 
@@ -115,6 +122,31 @@ class US_AnalysisControl2D : public US_WidgetsDialog
       //! alldone branch (auto-saves instead of waiting for a click) and
       //! memory_check() (logs instead of a blocking confirmation dialog).
       bool                             auto_mode;
+
+      bool                             abandoned = false; //!< Set by abandon()
+      int                              pumping   = 0;     //!< Methods on the stack that process events
+
+      //! \brief Held by a method that processes events, during which abandon()
+      //! may run: the controls are only deleted when the last one has returned
+      class EventPump
+      {
+         public:
+            explicit EventPump( US_AnalysisControl2D* controls ) : controls( controls )
+            {
+               controls->pumping++;
+            }
+            ~EventPump()
+            {
+               if ( --controls->pumping == 0 && controls->abandoned )
+               {
+                  controls->deleteLater();
+               }
+            }
+
+         private:
+            Q_DISABLE_COPY( EventPump )
+            US_AnalysisControl2D* controls;
+      };
 
       int           dbg_level;
       int           ncsteps;
