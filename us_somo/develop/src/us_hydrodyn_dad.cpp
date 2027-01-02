@@ -2,6 +2,7 @@
 #include "../include/us_hydrodyn.h"
 #include "../include/us_revision.h"
 #include "../include/us_hydrodyn_dad.h"
+#include "../include/us_hydrodyn_zero_sd.h"
 #include "../include/us_hydrodyn_dad_ciq.h"
 #include "../include/us_hydrodyn_dad_fit.h"
 #include "../include/us_hydrodyn_dad_fit_global.h"
@@ -1871,6 +1872,8 @@ void US_Hydrodyn_Dad::add_files( bool load_conc, bool from_dir ) {
       } 
    }
 
+   zero_sd_resolve();
+
    if ( errors.isEmpty() )
    {
       editor_msg( "blue", us_tr( "Files loaded ok" ) );
@@ -1982,6 +1985,8 @@ void US_Hydrodyn_Dad::add_files( QStringList filenames )
          errors += QString( us_tr( "Duplicate name not loaded %1%2" ) ).arg( basename ).arg( errors.isEmpty() ? "" : "\n" );
       }
    }
+
+   zero_sd_resolve();
 
    if ( errors.isEmpty() )
    {
@@ -2121,6 +2126,52 @@ void US_Hydrodyn_Dad::select_all_created()
    }
    disable_updates = false;
    update_enables();
+}
+
+void US_Hydrodyn_Dad::zero_sd_resolve()
+{
+   if ( !zero_sd_names.size() )
+   {
+      zero_sd_pending.clear();
+      return;
+   }
+
+   QStringList lines;   // for the question: one per file
+   QStringList descs;   // for the messages
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      QString line;
+      QString notice;
+      US_Hydrodyn_Zero_SD::describe( zero_sd_names[ k ], f_qs[ zero_sd_names[ k ] ], zero_sd_pending[ zero_sd_names[ k ] ],
+                                     line, notice );
+      lines << line;
+      descs << notice;
+   }
+
+   US_Hydrodyn_Zero_SD::choice choice = US_Hydrodyn_Zero_SD::ask( this, windowTitle(), lines );
+
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      const QString & name = zero_sd_names[ k ];
+      vector < double > e = zero_sd_pending[ name ];
+      bool keep_e = false;
+      QString what = US_Hydrodyn_Zero_SD::apply( choice, f_qs_string[ name ], f_qs[ name ], f_Is[ name ], e, keep_e );
+      if ( keep_e )
+      {
+         f_errors[ name ] = e;
+         // corrected: also a produced curve, not saved yet, its header saying what was done, so Save can write it
+         f_header[ name ] = " " + descs[ k ] + ": " + what;
+         to_created( name );
+         what += us_tr( "; the curve is also in the produced data, not saved yet" );
+      }
+      else
+      {
+         f_errors.erase( name );
+      }
+      editor_msg( "dark red", QString( us_tr( "Notice: %1: %2" ) ).arg( descs[ k ] ).arg( what ) );
+   }
+   zero_sd_names.clear();
+   zero_sd_pending.clear();
 }
 
 bool US_Hydrodyn_Dad::load_file( QString filename, bool load_conc )
@@ -3380,12 +3431,22 @@ bool US_Hydrodyn_Dad::load_file( QString filename, bool load_conc )
    vector < double >  I;
    vector < double >  e;
 
-   QRegularExpression rx_ok_line("^(\\s+(-|)|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-   rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+   // a line of numbers, tested one character at a time: it accepts exactly the lines that
+   // ^(\s+(-|)|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+   QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|(?<=\\s)-|(?<=[Ee])[+-]|(?<=\\d)(?<![Ee]\\d)[Ee](?=[+\\-\\d]))+$" );
+   // built once, not for every line
+   QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+   QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+   QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
+   // a file without a header line starts with its first point (the SAS window's loader reads it so too)
+   if ( row_offset == 1 && US_Saxs_Util::first_line_is_data( qv, q_offset, I_offset + 1 ) )
+   {
+      row_offset = 0;
+   }
    for ( int i = row_offset; i < (int) qv.size(); i++ )
    {
       QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-      if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+      if ( qv[i].contains( rxl_hash ) ||
            !rx_ok_line_m.hasMatch() )
       {
          continue;
@@ -3396,8 +3457,8 @@ bool US_Hydrodyn_Dad::load_file( QString filename, bool load_conc )
       // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
       QStringList tokens;
       {
-         QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-         tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+         QString qs = qv[i].replace( rxl_lead, "" );
+         tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
       }
 
       if ( (int)tokens.size() > I_offset )
@@ -3455,14 +3516,27 @@ bool US_Hydrodyn_Dad::load_file( QString filename, bool load_conc )
    f_qs_string [ basename ] = q_string;
    f_qs        [ basename ] = q;
    f_Is        [ basename ] = I;
-   if ( e.size() == q.size() )
+   if ( e.size() == q.size() && !is_time && US_Hydrodyn_Zero_SD::none_positive( e ) )
    {
+      // a curve other than a time curve whose standard deviations are all zero (or less): loaded without them
+      editor_msg( "dark red", QString( us_tr( "Notice: File %1 has standard deviations, but all are zero or less, so it is loaded without them" ) )
+                  .arg( filename ) );
+      f_errors    .erase( basename );
+   } else if ( e.size() == q.size() && !is_time && US_Hydrodyn_Zero_SD::some_zero( e ) ) {
+      // some zero or less, at least one positive: zero_sd_resolve() asks what to do, after the load
+      if ( !zero_sd_pending.count( basename ) )
+      {
+         zero_sd_names << basename;
+      }
+      zero_sd_pending[ basename ] = e;
+      f_errors    .erase( basename );
+   } else if ( e.size() == q.size() ) {
       f_errors        [ basename ] = e;
    } else {
       if ( e.size() )
       {
          editor->append( 
-                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were zero or less, so all were dropped\n" ) 
+                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were missing, so all were dropped\n" ) 
                                  ).arg( filename ) 
                         );
       }
@@ -4185,7 +4259,7 @@ bool US_Hydrodyn_Dad::save_file( QString file, bool &cancel, bool &overwrite_all
       //    .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
       //    ;
 
-      ts << QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26%27\n" ) )
+      ts << QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26\n" ) )
          .arg( ( f_is_time.count( file ) && f_is_time[ file ] ? "Frame " : "" ) )
          .arg( file )
          .arg( units )
@@ -4202,7 +4276,6 @@ bool US_Hydrodyn_Dad::save_file( QString file, bool &cancel, bool &overwrite_all
          .arg( f_e_nucleon_ratio.count( file ) ? QString( " Electron/nucleon ratio Z/A: %1" ).arg( f_e_nucleon_ratio[ file ] ) : QString("") )
          .arg( f_nucleon_mass.count( file ) ? QString( " Nucleon mass: %1 [g]" ).arg( f_nucleon_mass[ file ] ) : QString("") )
          .arg( f_solvent_e_dens.count( file ) ? QString( " Solvent e density: %1 [e A^-3]" ).arg( f_solvent_e_dens[ file ] ) : QString("") )
-         .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
          .arg( dad_angles.loaded_filename.isEmpty() ? QString("") : QString( " Angles loaded from:%1" ).arg( dad_angles.loaded_filename ) )
          .arg( f_ri_corr.count( file ) ? QString( " RI-Corr scatt. angle:%1"  ).arg( f_ri_corr[ file ] ) : QString( "" ) )
          .arg( f_ri_corrs.count( file ) ? QString( " RI-Corr scatt. angles:%1"  ).arg( f_ri_corrs[ file ] ) : QString( "" ) )
@@ -6326,7 +6399,7 @@ void US_Hydrodyn_Dad::view()
                //    .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
                //    ;
 
-               text += QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26%27\n" ) )
+               text += QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26\n" ) )
                   .arg( ( f_is_time.count( file ) && f_is_time[ file ] ? "Frame " : "" ) )
                   .arg( file )
                   .arg( units )
@@ -6343,7 +6416,6 @@ void US_Hydrodyn_Dad::view()
                   .arg( f_e_nucleon_ratio.count( file ) ? QString( " Electron/nucleon ratio Z/A: %1" ).arg( f_e_nucleon_ratio[ file ] ) : QString("") )
                   .arg( f_nucleon_mass.count( file ) ? QString( " Nucleon mass: %1 [g]" ).arg( f_nucleon_mass[ file ] ) : QString("") )
                   .arg( f_solvent_e_dens.count( file ) ? QString( " Solvent e density: %1 [e A^-3]" ).arg( f_solvent_e_dens[ file ] ) : QString("") )
-                  .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
                   .arg( dad_angles.loaded_filename.isEmpty() ? QString("") : QString( " Angles loaded from:%1" ).arg( dad_angles.loaded_filename ) )
                   .arg( f_ri_corr.count( file ) ? QString( " RI-Corr scatt. angle:%1"  ).arg( f_ri_corr[ file ] ) : QString( "" ) )
                   .arg( f_ri_corrs.count( file ) ? QString( " RI-Corr scatt. angles:%1"  ).arg( f_ri_corrs[ file ] ) : QString( "" ) )
