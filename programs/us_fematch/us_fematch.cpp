@@ -388,18 +388,31 @@ US_FeMatch::US_FeMatch() : US_Widgets()
    dataLoaded = false;
    buffLoaded = false;
    haveSim    = false;
+   cnstvb     = false;
+   cnstff     = false;
    mfilter    = "";
    resids.clear();
-   rbmapd     = 0;
-   eplotcd    = 0;
-   resplotd   = 0;
+   rbmapd     = nullptr;
+   eplotcd    = nullptr;
+   resplotd   = nullptr;
    bmd_pos    = this->pos() + QPoint( 100, 100 );
    epd_pos    = this->pos() + QPoint( 200, 200 );
    rpd_pos    = this->pos() + QPoint( 300, 400 );
+   report_pos = this->pos() + QPoint( 100, 100 );
 
    ti_noise.count = 0;
    ri_noise.count = 0;
 
+   initialize_adv_vals();
+
+   sdata = &wsdata;
+
+   setMaximumSize( QGuiApplication::primaryScreen()->availableSize() );
+   data_plot2->replot();
+}
+
+void US_FeMatch::initialize_adv_vals()
+{
    adv_vals[ "simpoints"  ] = "200";
    adv_vals[ "bandvolume" ] = "0.015";
    adv_vals[ "parameter"  ] = "0";
@@ -407,11 +420,14 @@ US_FeMatch::US_FeMatch() : US_Widgets()
    adv_vals[ "meshtype"   ] = "ASTFEM";
    adv_vals[ "gridtype"   ] = "Moving";
    adv_vals[ "modelsim"   ] = "mean";
+   adv_vals["modified"]     = "false";
+}
 
-   sdata          = &wsdata;
-
-   setMaximumSize( QGuiApplication::primaryScreen()->availableSize() );
-   data_plot2->replot();
+bool US_FeMatch::requires_astfvm() const
+{
+   const bool non_ideal =
+      !model_used.components.isEmpty() && ( model_used.components[0].sigma != 0.0 || model_used.components[0].delta != 0.0 );
+   return !solution_rec.buffer.cosed_component.isEmpty() || model_used.coSedSolute >= 0 || non_ideal;
 }
 
 // Use the experiment's speed steps only if they cover every loaded triple.
@@ -580,6 +596,7 @@ DbgLv(1) << "LD: exec dialog";
    dataLoaded = true;
    haveSim    = false;
 
+   initialize_adv_vals();
    update( 0 );
 
    pb_solution ->setEnabled( true );
@@ -597,7 +614,8 @@ DbgLv(1) << "LD: exec dialog";
    bmd_pos    = this->pos() + QPoint( 100, 100 );
    epd_pos    = this->pos() + QPoint( 200, 200 );
    rpd_pos    = this->pos() + QPoint( 300, 300 );
-DbgLv(1) << "LD: Loading of experimental data is over";
+   report_pos = this->pos() + QPoint( 100, 100 );
+   DbgLv( 1 ) << "LD: Loading of experimental data is over";
 }
 
 // Details
@@ -717,7 +735,7 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
 
    data_plot();
 
-   if ( dbP != NULL )
+   if ( dbP != nullptr )
    {
       dbP.reset();
    }
@@ -731,25 +749,38 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
    pb_plot3d   ->setEnabled( false );
    pb_plotres  ->setEnabled( false );
    pb_distrib  ->setText   ( tr( "s20,W Distribution" ) );
-   if ( eplotcd != 0 )
+   if ( eplotcd )
    {
       epd_pos  = eplotcd->pos();
       eplotcd->close();
-      eplotcd  = 0;
+      eplotcd.clear();
    }
 
-   if ( resplotd != 0 )
+   if ( resplotd )
    {
       rpd_pos  = resplotd->pos();
       resplotd->close();
-      resplotd = 0;
+      resplotd.clear();
    }
 
-   if ( rbmapd != 0 )
+   if ( rbmapd )
    {
       bmd_pos  = rbmapd->pos();
       rbmapd->close();
-      rbmapd   = 0;
+      rbmapd.clear();
+   }
+
+   if ( report_dialog )
+   {
+      report_pos = report_dialog->pos();
+      report_dialog->close();
+      report_dialog.clear();
+   }
+
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
    }
 }
 
@@ -1219,16 +1250,21 @@ void US_FeMatch::view_report( )
 
    // generate the report file
    write_report( ts );
+   if ( report_dialog.isNull() )
+   {
+      report_dialog = new US_Editor( US_Editor::DEFAULT, true, "HTML (*.html);;Text files (*.txt)", this );
+      report_dialog->setAttribute( Qt::WA_DeleteOnClose );
+      report_dialog->setWindowTitle( tr( "Report:  FE Match Model Simulation" ) );
+      report_dialog->move( report_pos );
+      report_dialog->resize( 800, 700 );
+      report_dialog->e->setFont( QFont( US_GuiSettings::fontFamily(), US_GuiSettings::fontSize() ) );
+   }
 
    // display the report dialog
-   US_Editor* editd = new US_Editor( US_Editor::DEFAULT, true, "", this );
-   editd->setWindowTitle( tr( "Report:  FE Match Model Simulation" ) );
-   editd->move( this->pos() + QPoint( 100, 100 ) );
-   editd->resize( 800, 700 );
-   editd->e->setFont( QFont( US_GuiSettings::fontFamily(),
-                             US_GuiSettings::fontSize() ) );
-   editd->e->setHtml( mtext );
-   editd->show();
+   report_dialog->e->setHtml( mtext );
+   report_dialog->show();
+   report_dialog->activateWindow();
+   report_dialog->raise();
 }
 
 // Slot to handle a change in Exclude-From
@@ -1605,10 +1641,18 @@ DbgLv(1) << "FEM: DPR: 2)nmcols" << nmcols;
 // Open a dialog with advanced analysis parameters
 void US_FeMatch::advanced( )
 {
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
+   }
+
    model_used   = model_loaded;
 
    advdiag = new US_AdvancedFem( &model_used, adv_vals,
                                  (QWidget*)this );
+   // Accepted settings may differ from the ones the shown results were made with
+   connect( advdiag, &QDialog::accepted, this, &US_FeMatch::clear_simulation_results );
    advdiag->show();
 }
 
@@ -1737,12 +1781,22 @@ DbgLv(1) << "post-Load mC" << model.monteCarlo << "is_dmga_mc" << is_dmga_mc
                                    "loaded model is used as it is." ) );
       }
    }
+
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
+   }
 }
 
 // Adjust model components based on buffer, vbar, and temperature
 void US_FeMatch::adjust_model()
 {
    model              = model_used;
+   if ( model.components.isEmpty() )
+   {
+      return;
+   }
 
    // build model component correction factors
    double avgTemp     = edata->average_temperature();
@@ -1955,6 +2009,12 @@ void US_FeMatch::simulate_model()
       return;
    }
 
+   if ( model_used.components.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Empty Model" ), tr( "Loaded model has ZERO components!" ) );
+      return;
+   }
+
    int                    drow  = lw_triples->currentRow();
    US_DataIO::RawData*    rdata = &rawList[drow];
    US_DataIO::EditedData* edata = &dataList[drow];
@@ -1981,6 +2041,57 @@ void US_FeMatch::simulate_model()
    QString     tmst_fpath    = US_Settings::resultDir() + "/" + runID + "/" + runID + ".time_state.tmst";
    QStringList check_results = US_ModelSimulation::prepare(
       dbP.get(), -1, *edata, model, adv_vals, steps_cover, speed_steps, tmst_fpath, simparams, *sdata );
+
+   // Mesh and grid chosen in the advanced dialog take precedence for ideal runs
+   if ( adv_vals.value( "modified" ) == "true" )
+   {
+      const QString mtyp = adv_vals.value( "meshtype" );
+      const QString gtyp = adv_vals.value( "gridtype" );
+      if ( mtyp.contains( "Claverie" ) )
+      {
+         simparams.meshType = US_SimulationParameters::CLAVERIE;
+      }
+      else if ( mtyp.contains( "Moving Hat" ) )
+      {
+         simparams.meshType = US_SimulationParameters::MOVING_HAT;
+      }
+      else if ( mtyp.contains( "ASTFVM" ) )
+      {
+         simparams.meshType = US_SimulationParameters::ASTFVM;
+      }
+      else if ( mtyp.contains( "ASTFEM" ) )
+      {
+         simparams.meshType = US_SimulationParameters::ASTFEM;
+      }
+
+      if ( gtyp.contains( "Constant" ) )
+      {
+         simparams.gridType = US_SimulationParameters::FIXED;
+      }
+      else if ( gtyp.contains( "Moving" ) )
+      {
+         simparams.gridType = US_SimulationParameters::MOVING;
+      }
+   }
+
+   // Co-sedimenting buffers and non-ideal models require ASTFVM + Moving Time Grid; the
+   // choice stored in adv_vals stays the user's
+   if ( requires_astfvm() )
+   {
+      simparams.meshType = US_SimulationParameters::ASTFVM;
+      simparams.gridType = US_SimulationParameters::MOVING;
+   }
+
+   // Without a band volume there is no band, as in a standard cell
+   if ( !simparams.band_forming || simparams.band_volume <= 0.0 )
+   {
+      simparams.band_volume  = 0.0;
+      simparams.band_forming = false;
+   }
+   DbgLv( 1 ) << "SimMdl: simpoints" << simparams.simpoints << "rreso" << simparams.radial_resolution << "meshType"
+              << simparams.meshType << "bottom_sim" << simparams.bottom << "bottom_dat" << edata->bottom
+              << "speed_steps:" << simparams.speed_step.size();
+
    if ( !check_results.isEmpty() )
    {
       QMessageBox msgBox( this );
@@ -2008,6 +2119,8 @@ void US_FeMatch::simulate_model()
 
       if ( msgBox.clickedButton() != bContinue )
       {
+         // Preparation has replaced the data and settings of any earlier results
+         clear_simulation_results();
          QApplication::restoreOverrideCursor();
          qApp->processEvents();
          return;
@@ -2045,6 +2158,15 @@ void US_FeMatch::simulate_model()
    // wants s and D at 20,W; model stays in experiment space for the results
    US_Model sim_model = US_ModelSimulation::solver_model( model_used, model, run_buffer );
 
+   // The finite volume solver, which a compressible buffer also selects, refuses reactions
+   if ( ( simparams.meshType == US_SimulationParameters::ASTFVM || requires_astfvm() || run_buffer.compressibility != 0.0 ) &&
+        ( !model.associations.isEmpty() || !sim_model.associations.isEmpty() ) )
+   {
+      simulation_failed( tr( "ASTFVM (required for co-sedimenting, compressible, or non-ideal simulations) does not "
+                             "support reacting/associating models." ) );
+      return;
+   }
+
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    bool started = false;
    if ( nthread < 2 )
@@ -2069,6 +2191,8 @@ void US_FeMatch::simulate_model()
    if ( !started )
    {
       hold_run_controls( false );
+      // After the release, as in simulation_failed()
+      clear_simulation_results();
       QApplication::restoreOverrideCursor();
    }
 }
@@ -2117,7 +2241,7 @@ void US_FeMatch::hold_run_controls( bool hold )
 }
 
 // Give back the controls and tell the user that the solver could not simulate
-void US_FeMatch::simulation_failed()
+void US_FeMatch::simulation_failed( const QString& detail )
 {
    hold_run_controls( false );
    // After the release, which gives the result buttons their earlier state back
@@ -2125,8 +2249,9 @@ void US_FeMatch::simulation_failed()
    QApplication::restoreOverrideCursor();
    US_Notify::critical( this,
                         tr( "Simulation Failed" ),
-                        tr( "The model could not be simulated. Check the model, the buffer's components and the "
-                            "simulation parameters." ) );
+                        detail.isEmpty() ? tr( "The model could not be simulated. Check the model, the buffer's "
+                                               "components and the simulation parameters." )
+                                         : detail );
 }
 
 // Drop the simulation, its residuals and everything that shows or saves them
@@ -2147,6 +2272,11 @@ void US_FeMatch::clear_simulation_results()
    if ( eplotcd != nullptr )
    {
       epd_pos = eplotcd->pos();
+      // The 3D plot is its own window, which closing its controls leaves open
+      if ( US_Plot3D* plot_window = eplotcd->widget_3dplot() )
+      {
+         plot_window->close();
+      }
       eplotcd->close();
       eplotcd = nullptr;
    }
@@ -2163,6 +2293,13 @@ void US_FeMatch::clear_simulation_results()
       bmd_pos = rbmapd->pos();
       rbmapd->close();
       rbmapd = nullptr;
+   }
+
+   if ( report_dialog )
+   {
+      report_pos = report_dialog->pos();
+      report_dialog->close();
+      report_dialog.clear();
    }
 
    // Empty the residual plot and redraw the data without simulation curves
@@ -2374,6 +2511,16 @@ void US_FeMatch::close_all()
 
    if ( resplotd )
       resplotd->close();
+
+   if ( report_dialog )
+   {
+      report_dialog->close();
+   }
+
+   if ( advdiag )
+   {
+      advdiag->close();
+   }
 
    close();
 }
@@ -2627,12 +2774,32 @@ QString US_FeMatch::distrib_info()
                   + indent( 4 ) + "<table>\n";
 
    mstr += table_row( tr( "Model Analysis:" ), mdla + msim );
+   mstr +=
+      table_row( tr( "Solution:" ), solution_rec.solutionDesc.toHtmlEscaped() + " " + solution_rec.solutionGUID.toHtmlEscaped() );
    mstr += table_row( tr( "Number of Components:" ),
                       QString::number( ncomp ) );
    mstr += table_row( tr( "Residual RMS Deviation:" ),
                       le_rmsd->text()  );
    mstr += table_row( tr( "Model-reported RMSD:"    ),
                       ( rmsd_m > 0.0 ) ? QString::number( rmsd_m ) : "(none)" );
+   mstr += table_row( tr( "s20w correction:" ), QString::number( solution.s20w_correction ) );
+   mstr += table_row( tr( "D20w correction:" ), QString::number( solution.D20w_correction ) );
+   const QStringList meshTypes{ "ASTFEM", "CLAVERIE", "MOVING_HAT", "USER", "ASTFVM" };
+   const int         meshIdx = static_cast<int>( simparams.meshType );
+   const QString meshName = ( meshIdx >= 0 && meshIdx < meshTypes.size() ) ? meshTypes.at( meshIdx ) : QString::number( meshIdx );
+   mstr += table_row( tr( "Mesh Type:" ), meshName );
+   const QStringList gridTypes{ "FIXED", "MOVING" };
+   const int         gridIdx = static_cast<int>( simparams.gridType );
+   const QString gridName = ( gridIdx >= 0 && gridIdx < gridTypes.size() ) ? gridTypes.at( gridIdx ) : QString::number( gridIdx );
+   mstr += table_row( tr( "Grid Type:" ), gridName );
+   mstr += table_row( tr( "Simulation points:" ), QString::number( simparams.simpoints ) );
+   mstr += table_row( tr( "Radial Resolution:" ), QString::number( simparams.radial_resolution ) );
+   mstr += table_row( tr( "Band forming:" ),
+                      simparams.band_forming ? ( tr( "Yes " ) + QString::number( simparams.band_volume ) + " mL" ) : tr( "No" ) );
+   mstr += table_row( tr( "Channel angle:" ), QString::number( simparams.cp_angle ) );
+   mstr += table_row( tr( "Meniscus:" ), QString::number( simparams.meniscus ) + " cm" );
+   mstr += table_row( tr( "Bottom:" ), QString::number( simparams.bottom ) + " cm" );
+   mstr += table_row( tr( "Bottom Position:" ), QString::number( simparams.bottom_position ) + " cm" );
 
    double sum_mw  = 0.0;
    double sum_s   = 0.0;
@@ -3152,7 +3319,7 @@ bool US_FeMatch::mkdir( const QString& baseDir, const QString& subdir )
 void US_FeMatch::new_triple( int trow )
 {
    haveSim    = false;
-
+   initialize_adv_vals();
    update( trow );
 
    data_plot();
@@ -3243,6 +3410,15 @@ void US_FeMatch::updateSolution( US_Solution solution_sel )
    le_viscosity->setText( bvisc );
    le_vbar     ->setText( svbar );
    le_solution ->setText( solution_rec.solutionDesc );
+
+   // Earlier results belong to the previous solution
+   clear_simulation_results();
+
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
+   }
 }
 
 // Update progress bar as each component is completed
@@ -3317,6 +3493,19 @@ void US_FeMatch::reset( void )
    buffLoaded = false;
    haveSim    = false;
    mfilter    = "";
+   initialize_adv_vals();
+   if ( report_dialog )
+   {
+      report_pos = report_dialog->pos();
+      report_dialog->close();
+      report_dialog.clear();
+   }
+
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
+   }
 
    dataPlotClear( data_plot1 );
    dataPlotClear( data_plot2 );
@@ -3758,7 +3947,7 @@ void US_FeMatch::auto_load_simulate( US_DataIO::RawData i_rdata,
       if ( US_Settings::advanced_level() > 0)
       {  // For non dmga and users with advanced settings > 0, show the advanced dialog
          model_used   = model_loaded;
-	 // create advanced dialog and display it
+         // create advanced dialog and display it
          advdiag = new US_AdvancedFem( &model_used, adv_vals, (QWidget*)this );
          advdiag->show();
 	 // wait for dialog to finish
@@ -3785,11 +3974,22 @@ void US_FeMatch::closeEvent(QCloseEvent *event) {
       resplotd = 0;
    }
 
-   if ( rbmapd != 0 )
+   if ( rbmapd )
    {
       bmd_pos  = rbmapd->pos();
       rbmapd->close();
-      rbmapd   = 0;
+      rbmapd.clear();
+   }
+   if ( report_dialog )
+   {
+      report_pos = report_dialog->pos();
+      report_dialog->close();
+      report_dialog.clear();
+   }
+   if ( advdiag )
+   {
+      advdiag->close();
+      advdiag.clear();
    }
    event->accept();
 }

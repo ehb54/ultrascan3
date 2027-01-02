@@ -58,6 +58,12 @@ class US_FeMatch : public US_Widgets
                                int                   int_param,
                                QPoint                point_param );
 
+      //! \brief Initialize adv_vals with default values.
+      void initialize_adv_vals();
+
+      //! \brief Return true when the current solution, buffer, or model requires ASTFVM and a moving grid.
+      bool requires_astfvm() const;
+
    signals:
       //! \brief Signal for ASTFEM comparison.
       //! \param int_param An integer parameter.
@@ -167,8 +173,8 @@ class US_FeMatch : public US_Widgets
       bool                        simulation_running() const;
 
       //! \brief Release the controls, drop any earlier results and tell the user
-      //! that the simulation failed.
-      void                        simulation_failed();
+      //! that the simulation failed, saying why with \a detail when it is given.
+      void                        simulation_failed( const QString& detail = QString() );
 
       //! \brief Drop the results of a simulation, with the windows and buttons
       //! that show or save them.
@@ -197,10 +203,12 @@ class US_FeMatch : public US_Widgets
       QPointer<US_PlotControlFem> eplotcd;  //!< Pointer to plot control.
       QPointer<US_ResidPlotFem>   resplotd; //!< Pointer to residual plot.
       QPointer<US_AdvancedFem>    advdiag;  //!< Pointer to advanced dialog.
+      QPointer<US_Editor>         report_dialog; //!< Pointer to report window.
 
-      QPoint                      bmd_pos; //!< Bitmap position.
-      QPoint                      epd_pos; //!< Plot control position.
-      QPoint                      rpd_pos; //!< Residual plot position.
+      QPoint                      bmd_pos;    //!< Bitmap position.
+      QPoint                      epd_pos;    //!< Plot control position.
+      QPoint                      rpd_pos;    //!< Residual plot position.
+      QPoint                      report_pos; //!< Report window position.
 
       QDateTime                   start_time; //!< Start time.
 
