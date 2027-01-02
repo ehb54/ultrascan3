@@ -3498,16 +3498,25 @@ bool US_Analysis_auto::simulateModel()
   run_buffer.compressibility = compress;
   run_buffer.manual          = manual;
 
+  // The model that is simulated: with co-sedimenting buffer components the solver
+  // wants s and D at 20,W; model stays in experiment space for the results
+  US_Model sim_model = US_ModelSimulation::solver_model( model_used, model, run_buffer );
+
   // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
   if ( nthread < 2 )
   {
-     if ( !simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+     if ( !simulation()->simulate( sim_model, simparams, *sdata, run_buffer, dbg_level ) )
      {
+        if ( simulation()->failed() )
+        {
+           progress_msg->finish();
+           US_Notify::critical( this, tr( "Simulation Failed" ), simulation_failure_text() );
+        }
         return false;
      }
      show_results();
   }
-  else if ( !simulation()->start( model, simparams, *sdata, run_buffer, nthread ) )
+  else if ( !simulation()->start( sim_model, simparams, *sdata, run_buffer, nthread ) )
   {
      return false;
   }
@@ -3537,9 +3546,24 @@ void US_Analysis_auto::update_progress( int icomp )
 }
 
 
+// Text of the message for a simulation the solver could not do
+QString US_Analysis_auto::simulation_failure_text()
+{
+   return tr( "The model could not be simulated. Check the model, the buffer's components and the simulation parameters." );
+}
+
 // Show simulation and residual when the simulation is complete
 void US_Analysis_auto::show_results( )
 {
+   // A threaded run that failed has no simulation to show
+   if ( simrun != nullptr && simrun->failed() )
+   {
+      progress_msg->finish();
+      US_Notify::critical( this, tr( "Simulation Failed" ), simulation_failure_text() );
+      resplot_done();
+      return;
+   }
+
    progress_msg->setValue( progress_msg->maximum() );
   
    haveSim     = true;
@@ -3904,6 +3928,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
 
+  solution_rec.clear();
   const bool bufvl = US_SolutionVals::values( db.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
 
   // Read the solution; when that fails, use the default vbar, which later vbar calculations
@@ -3920,6 +3945,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
                                   "The default vbar, %3, is used." )
                                  .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
                                  .arg( TYPICAL_VBAR ) );
+        solution_rec.clear();
         solution_rec.commonVbar20 = TYPICAL_VBAR;
      }
   };

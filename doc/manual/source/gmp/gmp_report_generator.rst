@@ -30,6 +30,8 @@ The user then has the option to expand/collapse and select/unselect all tree ite
     
 The user then has the option to expand/collapse and select/unselect all tree items for the report settings using the buttons, or manually expand/collapse and select/unselect individual report items using the check boxes in the portion of the window.
 
+During report generation, any triple whose solution or buffer cannot be resolved or whose model cannot be simulated is recorded in the report as **Skipped** while generation continues for the remaining triples. Clicking **Abort** during a simulation warning halts report generation immediately.
+
 .. image:: ../_static/images/gmp/report_generator/gmp_report_generator_04.png
     :align: center
 

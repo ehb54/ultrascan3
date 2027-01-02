@@ -35,6 +35,7 @@ class US_UTIL_EXTERN US_ThreadWorker : public QObject
 
    signals:
       void work_progress( int, int );
+      void work_failed( int );
       void work_complete( int );
 
    private:

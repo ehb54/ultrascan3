@@ -166,6 +166,14 @@ class US_FeMatch : public US_Widgets
       //! \brief Whether a simulation is still running.
       bool                        simulation_running() const;
 
+      //! \brief Release the controls, drop any earlier results and tell the user
+      //! that the simulation failed.
+      void                        simulation_failed();
+
+      //! \brief Drop the results of a simulation, with the windows and buttons
+      //! that show or save them.
+      void                        clear_simulation_results();
+
       //! \brief Disable the controls that start a run or change its data, model
       //! or results while it runs; with \a hold false, give them back the state
       //! they had.
@@ -198,6 +206,8 @@ class US_FeMatch : public US_Widgets
 
       QMap<QString, QString>      adv_vals; //!< Advanced values map.
 
+
+      friend class US_FeMatchSimulationFailedTest;
 
       US_SimulationParameters     simparams; //!< Simulation parameters.
       QVector<US_Model>           imodels;   //!< Vector of intermediate models.
