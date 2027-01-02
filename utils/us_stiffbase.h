@@ -4,7 +4,8 @@
 
 #include "us_extern.h"
 
-//! \brief Stiff Base object
+//! \brief Stiff Base object:  quadrature tables, set at construction and
+//!        only read afterwards, so one object may serve several threads
 class US_UTIL_EXTERN US_StiffBase
 {
    public:
@@ -33,7 +34,7 @@ class US_UTIL_EXTERN US_StiffBase
       //! \param D    Diffusion coefficient
       //! \param sw2  Omega-squared
       //! \param Stif Stif matrix
-      void CompLocalStif( int, double [4][2], double, double, double** );
+      void CompLocalStif( int, double[4][2], double, double, double** ) const;
 
       //! \brief  Integration over a rectangle [x0,x1] x [0,dt] (fixed mesh
       //!         element), equal to CompLocalStif( 4, ... ) with the same
@@ -45,6 +46,34 @@ class US_UTIL_EXTERN US_StiffBase
       //! \param sw2  Omega-squared
       //! \param Stif Stif matrix
       void CompLocalStifRect( double x0, double x1, double dt, double D, double sw2, double** Stif ) const;
+
+      //! \brief  Integration over quadrilaterals with two edges at constant
+      //!         time, summed over the test functions of each side (moving or
+      //!         fixed mesh).  Element k has the vertices (x0[k],0), (x1[k],0),
+      //!         (x2[k],dt), (x3[k],dt).  With Stif from CompLocalStif( 4, ... )
+      //!         of element k:
+      //!           left [j][k] = Stif[j][0] + Stif[j][3]
+      //!           right[j][k] = Stif[j][1] + Stif[j][2]
+      //! \param nelem Number of elements
+      //! \param x0    Left radius of each element at time 0
+      //! \param x1    Right radius of each element at time 0
+      //! \param x2    Right radius of each element at time dt
+      //! \param x3    Left radius of each element at time dt
+      //! \param dt    Time step
+      //! \param D     Diffusion coefficient
+      //! \param sw2   s times omega-squared
+      //! \param left  Sums over the test functions 0 and 3 (vertices on the left)
+      //! \param right Sums over the test functions 1 and 2 (vertices on the right)
+      void CompSideStif( int           nelem,
+                         const double* x0,
+                         const double* x1,
+                         const double* x2,
+                         const double* x3,
+                         double        dt,
+                         double        D,
+                         double        sw2,
+                         double* const left[4],
+                         double* const right[4] ) const;
 
    private:
       // parameters for triangular elements
@@ -67,10 +96,10 @@ class US_UTIL_EXTERN US_StiffBase
       void SetGauss( void );
 
       // map a Gauss point (gauss_ind) in standard elem to real elem (*x)
-      void     AffineMapping( int, double[4][2], int, double[2] );
+      void     AffineMapping( int, double[4][2], int, double[2] ) const;
 
       // Jacobian d_xi/d_x of the mapping at the Gauss pts (gauss_ind)
-      void Jacobian( int, double [4][2], int, double [5] );
+      void     Jacobian( int, double[4][2], int, double[5] ) const;
 
       // compute all basis functions and their derivatives at Gauss pts
       void LinearBasis( void );
@@ -84,6 +113,10 @@ class US_UTIL_EXTERN US_StiffBase
       double   momC[3][4][4];
 
       void     RectMoments();
+
+      // One-dimensional Gauss rule (time) of the quadrilateral rule
+      double   etaQ[5];
+      double   wtQ[5];
 }; 
 #endif
 

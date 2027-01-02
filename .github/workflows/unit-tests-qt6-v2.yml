@@ -55,6 +55,7 @@ jobs:
               - utils/**.cpp
               - utils/**.h
               - utils/**.hpp
+              - utils/**.inl
               - utils/CMakeLists.txt
               - programs/us_sim_inputs_gen/**
               - programs/us_fematch/**

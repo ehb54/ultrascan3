@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include <QVector>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <random>
@@ -300,6 +301,56 @@ TEST_F( TestUSSolveSimNnlsNoise, ReturnsActiveColumns )
          3, QVector<int>( 1, NSCANS ), QVector<int>( 1, NPOINTS ), 0, NTOTAL, awork, bwork, xvec, tivec, rivec, nullptr, &active ),
       0 );
    EXPECT_TRUE( active.isEmpty() );
+}
+
+// A canceled solve returns 3 and changes neither its inputs nor its outputs,
+//  also without columns
+TEST_F( TestUSSolveSimNnlsNoise, CanceledBeforeTheStartLeavesTheInputs )
+{
+   const QVector<double>   data = makeData( 0.02, 0.03, 0.002, 5 );
+   const std::atomic<bool> abort_flag( true );
+
+   const auto              check = [&]( const auto& columns, const auto& rhs, const int ncolumns )
+   {
+      for ( int noisflag = 0; noisflag <= 3; noisflag++ )
+      {
+         SCOPED_TRACE( QString( "noisflag %1, %2 columns" ).arg( noisflag ).arg( ncolumns ).toStdString() );
+         auto            awork = columns;
+         auto            bwork = rhs;
+         auto            xvec  = columns;
+         QVector<double> tivec( NPOINTS, 7.0 );
+         QVector<double> rivec( NSCANS, 7.0 );
+         QVector<int>    active = { 99 };
+         xvec.resize( ncolumns );
+         const auto xbefore = xvec;
+         EXPECT_EQ( US_SolveSim::nnls_noise( noisflag,
+                                             QVector<int>( 1, NSCANS ),
+                                             QVector<int>( 1, NPOINTS ),
+                                             ncolumns,
+                                             NTOTAL,
+                                             awork,
+                                             bwork,
+                                             xvec,
+                                             tivec,
+                                             rivec,
+                                             &abort_flag,
+                                             &active ),
+                    3 );
+         EXPECT_TRUE( active.isEmpty() );
+         EXPECT_EQ( awork, columns );
+         EXPECT_EQ( bwork, rhs );
+         EXPECT_EQ( xvec, xbefore );
+         EXPECT_EQ( tivec, QVector<double>( NPOINTS, 7.0 ) );
+         EXPECT_EQ( rivec, QVector<double>( NSCANS, 7.0 ) );
+      }
+   };
+
+   const QVector<float> famat( amat.begin(), amat.end() );
+   const QVector<float> fdata( data.begin(), data.end() );
+   check( amat, data, nsolutes );
+   check( QVector<double>(), data, 0 );
+   check( famat, fdata, nsolutes );
+   check( QVector<float>(), fdata, 0 );
 }
 
 TEST_F( TestUSSolveSimNnlsNoise, SolutionIsOptimalForProjectedProblem )
@@ -2469,5 +2520,469 @@ TEST_F( TestUSSolveSimNormal, CutoffsMatchQrUnderRmsAndLegacyNorm )
       SCOPED_TRACE( dbg.toStdString() );
       US_Settings::set_debug_text( QStringList{ dbg } );
       expectSameAsQr( { s1, s2 } );
+   }
+}
+
+// ============================================================================
+// NOISE FITS OF calc_residuals AGAINST AN INDEPENDENT CALCULATION
+// ============================================================================
+
+// calc_residuals projects each A column while it fills it.  Here the same fit
+// is computed from the unit simulations of all solutes:  cuts, projection,
+// NNLS (US_Math2), noise and variance, with none of the code under test.
+class TestUSSolveSimNoiseReference : public TestUSSolveSimCalcResiduals
+{
+   protected:
+      struct Expected
+      {
+            QVector<double> conc;          // Per input solute (zero if cut)
+            QVector<double> noise;         // TI plus RI noise at each data row
+            double          variance = 0;  // Of the residuals
+            int             nkept    = 0;  // Solutes that are not cut
+            QVector<double> noise_percent; // Of each column (zero if empty)
+      };
+
+      // Second data set:  scans 2 to 10 and every other radius of the first
+      void addDataSet()
+      {
+         dset2                         = dset;
+         US_DataIO::EditedData& edata2 = dset2.run_data;
+         edata2.xvalues.clear();
+         edata2.scanData.clear();
+         for ( int rr = 0; rr < NPOINTS; rr += 2 )
+         {
+            edata2.xvalues << dset.run_data.xvalues[rr];
+         }
+         for ( int ss = 2; ss < 11; ss++ )
+         {
+            US_DataIO::Scan scan = dset.run_data.scanData[ss];
+            scan.delta_r         = 0.04;
+            scan.rvalues.fill( 0.0, edata2.xvalues.size() );
+            edata2.scanData << scan;
+         }
+         dsets << &dset2;
+      }
+
+      QVector<int> scanCounts() const
+      {
+         QVector<int> counts;
+         for ( const US_SolveSim::DataSet* ds : dsets )
+         {
+            counts << ds->run_data.scanData.size();
+         }
+         return counts;
+      }
+
+      QVector<int> pointCounts() const
+      {
+         QVector<int> counts;
+         for ( const US_SolveSim::DataSet* ds : dsets )
+         {
+            counts << ds->run_data.xvalues.size();
+         }
+         return counts;
+      }
+
+      int rowCount() const
+      {
+         int nrows = 0;
+         for ( const US_SolveSim::DataSet* ds : dsets )
+         {
+            nrows += ds->run_data.scanData.size() * ds->run_data.xvalues.size();
+         }
+         return nrows;
+      }
+
+      // Unit simulations of all solutes (none cut), column-major
+      QVector<double> allColumns( US_SolveSim::Simulation sim )
+      {
+         US_Settings::set_debug_text( QStringList{ "rmsCutoff=off", "noiseCancelCutoff=off" } );
+         sim.noisflag = 0;
+         sim.alpha    = 0.0;
+         sim.maxrss   = 0;
+         QVector<double> amatrix;
+         QVector<double> bvector;
+         US_SolveSim     solvesim( dsets, 1, false );
+         solvesim.calc_residuals( 0, dsets.size(), sim, false, &amatrix, &bvector );
+         US_Settings::set_debug_text( QStringList() );
+         return amatrix;
+      }
+
+      // Data:  a mix of the columns, TI and RI noise of each data set, a
+      //  misfit, and (odlimit) some readings at or above the OD limit
+      void setMixedData( const QVector<double>& columns, const QVector<double>& conc, bool odlimit )
+      {
+         const int nrows = rowCount();
+         int       krow  = 0;
+         for ( int ee = 0; ee < dsets.size(); ee++ )
+         {
+            US_DataIO::EditedData& edata = dsets[ee]->run_data;
+            edata.ODlimit                = odlimit ? 0.9 : 1.0e+20;
+            for ( int ss = 0; ss < edata.scanCount(); ss++ )
+            {
+               for ( int rr = 0; rr < edata.pointCount(); rr++, krow++ )
+               {
+                  double val = 0.02 * sin( 0.3 * rr + ee ) + 0.05 * ( ( ss % 3 ) - 1 ) + 0.003 * sin( 7.0 * rr + 3.0 * ss );
+                  for ( int cc = 0; cc < conc.size(); cc++ )
+                  {
+                     val += conc[cc] * columns[cc * nrows + krow];
+                  }
+                  if ( odlimit && ss % 4 == 1 && rr % 6 == 2 )
+                  {
+                     val = 0.9 + 0.01 * ( rr % 3 );
+                  }
+                  edata.scanData[ss].rvalues[rr] = val;
+               }
+            }
+         }
+      }
+
+      // Remove the noise means of the data rows of each data set
+      void projectRows( int noisflag, double* vals ) const
+      {
+         for ( int ee = 0; ee < dsets.size(); ee++ )
+         {
+            project( noisflag, scanCounts()[ee], pointCounts()[ee], vals );
+            vals += scanCounts()[ee] * pointCounts()[ee];
+         }
+      }
+
+      Expected expectedFit( const QVector<double>& columns, int noisflag, double alpha )
+      {
+         const int       nrows = rowCount();
+         const int       ncol  = columns.size() / nrows;
+         QVector<double> bdata;
+         QVector<double> bfit; // With zeros for readings at the OD limit
+         for ( const US_SolveSim::DataSet* ds : dsets )
+         {
+            for ( const US_DataIO::Scan& scan : ds->run_data.scanData )
+            {
+               for ( double val : scan.rvalues )
+               {
+                  bdata << val;
+                  bfit << ( ( val >= ds->run_data.ODlimit ) ? 0.0 : val );
+               }
+            }
+         }
+
+         // Columns as fitted, and which of them pass both default cutoffs
+         Expected        expected;
+         QVector<double> afit = columns;
+         QVector<int>    kept;
+         for ( int cc = 0; cc < ncol; cc++ )
+         {
+            double* col   = afit.data() + cc * nrows;
+            double  norm2 = 0.0;
+            for ( int kk = 0; kk < nrows; kk++ )
+            {
+               col[kk] = ( bfit[kk] == 0.0 ) ? 0.0 : col[kk];
+               norm2 += col[kk] * col[kk];
+            }
+            QVector<double> proj( col, col + nrows );
+            projectRows( noisflag, proj.data() );
+            double proj2 = 0.0;
+            for ( double val : proj )
+            {
+               proj2 += val * val;
+            }
+            expected.noise_percent << ( ( norm2 > 0.0 ) ? 100.0 * ( 1.0 - proj2 / norm2 ) : 0.0 );
+            const bool raw_cut   = sqrt( norm2 / nrows ) < US_SolveSim::DEFAULT_RMS_CUTOFF;
+            const bool noise_cut = noisflag != 0 && expected.noise_percent[cc] > US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF;
+            if ( !raw_cut && !noise_cut )
+            {
+               kept << cc;
+            }
+         }
+
+         // Projected system with Tikhonov rows
+         const int       nkept = kept.size();
+         const int       narow = nrows + ( ( alpha != 0.0 ) ? nkept : 0 );
+         QVector<double> amat( narow * nkept, 0.0 );
+         QVector<double> bvec( narow, 0.0 );
+         for ( int jj = 0; jj < nkept; jj++ )
+         {
+            std::copy_n( afit.constData() + kept[jj] * nrows, nrows, amat.data() + jj * narow );
+            projectRows( noisflag, amat.data() + jj * narow );
+            if ( alpha != 0.0 )
+            {
+               amat[jj * narow + nrows + jj] = alpha;
+            }
+         }
+         std::copy_n( bfit.constData(), nrows, bvec.data() );
+         projectRows( noisflag, bvec.data() );
+         QVector<double> xvec( nkept, 0.0 );
+         US_Math2::nnls( amat.data(), narow, narow, nkept, bvec.data(), xvec.data() );
+
+         expected.nkept = nkept;
+         expected.conc.fill( 0.0, ncol );
+         for ( int jj = 0; jj < nkept; jj++ )
+         {
+            expected.conc[kept[jj]] = xvec[jj];
+         }
+
+         // Noise:  mean residuals of the fitted columns, per scan (RI) and then
+         //  per radius (TI)
+         QVector<double> resid = bfit;
+         for ( int cc : kept )
+         {
+            for ( int kk = 0; kk < nrows; kk++ )
+            {
+               resid[kk] -= expected.conc[cc] * afit[cc * nrows + kk];
+            }
+         }
+         expected.noise.fill( 0.0, nrows );
+         int krow = 0;
+         for ( int ee = 0; ee < dsets.size(); ee++ )
+         {
+            const int ns = scanCounts()[ee];
+            const int np = pointCounts()[ee];
+            for ( int ss = 0; ( noisflag & 2 ) != 0 && ss < ns; ss++ )
+            {
+               double mean = 0.0;
+               for ( int rr = 0; rr < np; rr++ )
+               {
+                  mean += resid[krow + ss * np + rr] / np;
+               }
+               for ( int rr = 0; rr < np; rr++ )
+               {
+                  expected.noise[krow + ss * np + rr] += mean;
+                  resid[krow + ss * np + rr] -= mean;
+               }
+            }
+            for ( int rr = 0; ( noisflag & 1 ) != 0 && rr < np; rr++ )
+            {
+               double mean = 0.0;
+               for ( int ss = 0; ss < ns; ss++ )
+               {
+                  mean += resid[krow + ss * np + rr] / ns;
+               }
+               for ( int ss = 0; ss < ns; ss++ )
+               {
+                  expected.noise[krow + ss * np + rr] += mean;
+               }
+            }
+            krow += ns * np;
+         }
+
+         // Residuals use all readings and the unchanged simulations
+         for ( int kk = 0; kk < nrows; kk++ )
+         {
+            double val = bdata[kk] - expected.noise[kk];
+            for ( int cc : kept )
+            {
+               val -= expected.conc[cc] * columns[cc * nrows + kk];
+            }
+            expected.variance += val * val / nrows;
+         }
+
+         return expected;
+      }
+
+      // TI plus RI noise of a fit at each data row
+      QVector<double> noiseRows( const US_SolveSim::Simulation& sim ) const
+      {
+         QVector<double> noise;
+         int             toff = 0;
+         int             roff = 0;
+         for ( int ee = 0; ee < dsets.size(); ee++ )
+         {
+            for ( int ss = 0; ss < scanCounts()[ee]; ss++ )
+            {
+               for ( int rr = 0; rr < pointCounts()[ee]; rr++ )
+               {
+                  noise << ( sim.ti_noise.isEmpty() ? 0.0 : sim.ti_noise[toff + rr] ) +
+                              ( sim.ri_noise.isEmpty() ? 0.0 : sim.ri_noise[roff + ss] );
+               }
+            }
+            toff += pointCounts()[ee];
+            roff += scanCounts()[ee];
+         }
+         return noise;
+      }
+
+      // Fit input (sorted) as calc_residuals does and compare
+      void expectReference( const US_SolveSim::Simulation& input,
+                            const Expected&                expected,
+                            int                            noisflag,
+                            double                         alpha,
+                            bool                           flt,
+                            QStringList                    debug_text = QStringList() )
+      {
+         if ( flt )
+         {
+            debug_text << "SimFloatNNLS=on";
+         }
+         US_Settings::set_debug_text( debug_text );
+         US_SolveSim::Simulation sim = input;
+         sim.noisflag                = noisflag;
+         sim.alpha                   = alpha;
+         sim.maxrss                  = 0;
+         US_SolveSim solvesim( dsets, 1, false );
+         solvesim.calc_residuals( 0, dsets.size(), sim );
+         US_Settings::set_debug_text( QStringList() );
+
+         EXPECT_EQ( solvesim.last_nsolutes(), expected.nkept );
+         const QVector<double> conc =
+            input.zsolutes.isEmpty() ? fittedConc( input.solutes, sim.solutes ) : fittedConc( input.zsolutes, sim.zsolutes );
+         EXPECT_LT( maxDiff( conc, expected.conc ), flt ? 2.0e-4 : 1.0e-9 );
+         EXPECT_EQ( sim.ti_noise.isEmpty(), ( noisflag & 1 ) == 0 );
+         EXPECT_EQ( sim.ri_noise.isEmpty(), ( noisflag & 2 ) == 0 );
+         const QVector<double> noise = noiseRows( sim );
+         ASSERT_EQ( noise.size(), expected.noise.size() );
+         EXPECT_LT( maxDiff( noise, expected.noise ), flt ? 2.0e-4 : 1.0e-9 );
+         EXPECT_NEAR( sim.variance, expected.variance, ( flt ? 1.0e-4 : 1.0e-9 ) * expected.variance );
+      }
+
+      // Solute sets with columns that are cut at the beginning, in the middle
+      //  and at the end of the sorted list:  100 S pellets before the first
+      //  scan (raw signal cutoff), 0.02 S stays flat (noise cutoff, only
+      //  with noise).  One set for each of the three loops that fill A.
+      US_SolveSim::Simulation gridInput( int solute_type, QVector<double>& conc )
+      {
+         US_SolveSim::Simulation input;
+         dset.solute_type = solute_type;
+         if ( solute_type == 0 )
+         { // Sorted by s:  flat first, pelleted last
+            for ( double sval : { 0.02, 2.0, 4.0, 6.0, 100.0 } )
+            {
+               input.solutes << US_Solute( sval * 1.0e-13, 1.3 );
+            }
+            conc = { 0.0, 0.3, 0.1, 0.2, 0.0 };
+         }
+         else if ( solute_type == 2 )
+         { // Custom grid (s, D), sorted by s
+            input.zsolutes << US_ZSolute( 0.02e-13, 1.0e-6, 0.72, 0.0 ) << US_ZSolute( 2.0e-13, 8.0e-7, 0.72, 0.0 )
+                           << US_ZSolute( 4.0e-13, 6.0e-7, 0.72, 0.0 ) << US_ZSolute( 6.0e-13, 4.0e-7, 0.72, 0.0 )
+                           << US_ZSolute( 100.0e-13, 3.0e-7, 0.72, 0.0 );
+            conc = { 0.0, 0.3, 0.1, 0.2, 0.0 };
+         }
+         else
+         { // x = f/f0, y = s, sorted by f/f0:  cuts anywhere
+            input.zsolutes << US_ZSolute( 1.1, 100.0e-13, 0.72, 0.0 ) << US_ZSolute( 1.2, 2.0e-13, 0.72, 0.0 )
+                           << US_ZSolute( 1.5, 0.02e-13, 0.72, 0.0 ) << US_ZSolute( 1.8, 4.0e-13, 0.72, 0.0 )
+                           << US_ZSolute( 2.0, 100.0e-13, 0.72, 0.0 ) << US_ZSolute( 2.2, 6.0e-13, 0.72, 0.0 )
+                           << US_ZSolute( 3.0, 100.0e-13, 0.72, 0.0 );
+            conc = { 0.0, 0.3, 0.0, 0.1, 0.0, 0.2, 0.0 };
+         }
+         return input;
+      }
+
+      DebugTextGuard       guard;
+      US_SolveSim::DataSet dset2;
+};
+
+TEST_F( TestUSSolveSimNoiseReference, MatchesIndependentCalculation )
+{
+   const int zfixed = ( 1 << 6 ) | ( 0 << 3 ) | 3; // x = f/f0, y = s, z = vbar
+
+   for ( int nsets : { 1, 2 } )
+   {
+      if ( nsets == 2 )
+      {
+         addDataSet();
+      }
+      for ( int solute_type : { 0, 2, zfixed } )
+      {
+         QVector<double>         conc;
+         US_SolveSim::Simulation input = gridInput( solute_type, conc );
+         for ( US_SolveSim::DataSet* ds : dsets )
+         {
+            ds->solute_type      = solute_type;
+            ds->run_data.ODlimit = 1.0e+20;
+         }
+         const QVector<double> columns = allColumns( input );
+         ASSERT_EQ( columns.size(), conc.size() * rowCount() );
+
+         for ( bool odlimit : { false, true } )
+         {
+            setMixedData( columns, conc, odlimit );
+
+            for ( int noisflag = 0; noisflag <= 3; noisflag++ )
+            {
+               for ( double alpha : { 0.0, 0.05 } )
+               {
+                  const Expected expected = expectedFit( columns, noisflag, alpha );
+
+                  // The 100 S columns are cut, and with noise the 0.02 S one
+                  //  (not with OD limit zeros in it:  they are no noise)
+                  const int      npellet = ( solute_type == zfixed ) ? 3 : 1;
+                  const int      nflat   = ( noisflag != 0 && !odlimit ) ? 1 : 0;
+                  EXPECT_EQ( expected.nkept, conc.size() - npellet - nflat );
+
+                  for ( bool flt : { false, true } )
+                  {
+                     SCOPED_TRACE( QString( "sets %1 type %2 od %3 noise %4 alpha %5 float %6" )
+                                      .arg( nsets )
+                                      .arg( solute_type )
+                                      .arg( odlimit )
+                                      .arg( noisflag )
+                                      .arg( alpha )
+                                      .arg( flt )
+                                      .toStdString() );
+                     expectReference( input, expected, noisflag, alpha, flt );
+                  }
+               }
+            }
+         }
+      }
+   }
+}
+
+// The noise cutoff is applied to the column while it is projected:  a cutoff
+// just below or above the noise share of a column cuts or keeps it
+TEST_F( TestUSSolveSimNoiseReference, NoiseCutoffIsAppliedAtItsValue )
+{
+   addDataSet();
+   QVector<double>         conc;
+   US_SolveSim::Simulation input = gridInput( 0, conc );
+   dset2.solute_type             = 0;
+   const QVector<double> columns = allColumns( input );
+   setMixedData( columns, conc, false );
+
+   for ( int noisflag = 1; noisflag <= 3; noisflag++ )
+   {
+      const Expected expected = expectedFit( columns, noisflag, 0.0 );
+      const double   percent  = expected.noise_percent[1]; // 2 S
+      ASSERT_GT( percent, 1.0 );
+      ASSERT_LT( percent, US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF );
+
+      // (rmsCutoff stays at its default:  only 100 S is below it)
+      for ( double factor : { 1.0 - 1.0e-9, 1.0 + 1.0e-9 } )
+      {
+         US_Settings::set_debug_text( QStringList{ QString( "noiseCancelCutoff=%1" ).arg( percent * factor, 0, 'g', 17 ) } );
+         US_SolveSim::Simulation sim = input;
+         sim.noisflag                = noisflag;
+         sim.maxrss                  = 0;
+         US_SolveSim solvesim( dsets, 1, false );
+         solvesim.calc_residuals( 0, 2, sim );
+
+         // Number of columns below the cutoff, without the pelleted one
+         int nkept = 0;
+         for ( int cc = 0; cc < conc.size() - 1; cc++ )
+         {
+            nkept += ( expected.noise_percent[cc] <= percent * factor ) ? 1 : 0;
+         }
+         SCOPED_TRACE( QString( "noise %1 factor-1 %2 kept %3" ).arg( noisflag ).arg( factor - 1.0 ).arg( nkept ).toStdString() );
+         EXPECT_EQ( solvesim.last_nsolutes(), nkept );
+      }
+   }
+}
+
+// A column is projected also where the noise cutoff is switched off
+TEST_F( TestUSSolveSimNoiseReference, ProjectsWithoutNoiseCutoff )
+{
+   US_SolveSim::Simulation input;
+   for ( double sval : { 2.0, 4.0, 6.0 } )
+   {
+      input.solutes << US_Solute( sval * 1.0e-13, 1.3 );
+   }
+   const QVector<double> columns = allColumns( input );
+   setMixedData( columns, { 0.3, 0.1, 0.2 }, false );
+
+   for ( int noisflag = 1; noisflag <= 3; noisflag++ )
+   {
+      SCOPED_TRACE( noisflag );
+      const Expected expected = expectedFit( columns, noisflag, 0.0 );
+      expectReference( input, expected, noisflag, 0.0, false, QStringList{ "noiseCancelCutoff=off" } );
    }
 }

@@ -1,5 +1,10 @@
 //! \file us_solve_sim.cpp
+// Floating-point policy:  the same sums on every CPU.  First, as GCC does not
+//  apply it to member templates that a header declared before it.
+// clang-format off
+#include "us_calc_fp.h"
 #include "us_solve_sim.h"
+// clang-format on
 #include "us_constants.h"
 #include "us_debug_text.h"
 #include "us_math2.h"
@@ -8,6 +13,7 @@
 #include "us_settings.h"
 #include "us_util.h"
 #include <cmath>
+#include <optional>
 #include <type_traits>
 #include <utility>
 //#include "us_gui_settings.h"
@@ -97,30 +103,58 @@ US_SolveSim::Simulation::Simulation()
    noisflag      = 0;
 }
 
+// Sum of term( ii ) for ii in [0, count), added in four lanes and then the
+//  rest:  a fixed order of the additions, which the compiler can vectorise
+//  without reordering them.  A term may also write element ii of an array.
+template <class Term> static inline double sum_in_lanes( const int count, const Term& term )
+{
+   double lane[4] = { 0.0, 0.0, 0.0, 0.0 };
+   int    ii      = 0;
+
+   for ( ; ii + 4 <= count; ii += 4 )
+   {
+      for ( int kk = 0; kk < 4; kk++ )
+      {
+         lane[kk] += term( ii + kk );
+      }
+   }
+
+   double sum = ( lane[0] + lane[1] ) + ( lane[2] + lane[3] );
+
+   for ( ; ii < count; ii++ )
+   {
+      sum += term( ii );
+   }
+
+   return sum;
+}
+
 // Fill an A column (from index ka on) with a simulation.  Where pb is given
 //  (OD limit substitutions in B), a point whose B value (from index bx on)
 //  is a substituted zero gets zero in A, and bx is advanced too.  The squares
-//  of the values go to norm_a and, if given, to norm_e.  The readings of a
-//  scan are doubles or (float form) floats, which convert exactly;  A and B
-//  hold doubles or (float NNLS) floats.
+//  of the values go to norm_a.  The readings of a scan are doubles or (float
+//  form) floats, which convert exactly;  A and B hold doubles or (float NNLS)
+//  floats.
 template <class T, class TA>
-static void fill_a_scan( const T* sv, const TA* pb, int& bx, TA* pa, int& ka, const int npoints, double& norm_a, double* norm_e )
+static void fill_a_scan( const T* sv, const TA* pb, int& bx, TA* pa, int& ka, const int npoints, double& norm_a )
 {
-   // (The sums keep the order of the points:  the same bits as before)
-   if ( pb == nullptr && norm_e == nullptr )
+   if ( pb == nullptr )
    { // No substitutions:  the plain copy (the hot path)
-      for ( int rr = 0; rr < npoints; rr++ )
-      {
-         const double sval = sv[rr];
-         pa[ka++]          = (TA) sval;
-         norm_a += sq( sval );
-      }
+      TA* dst = pa + ka;
+      norm_a += sum_in_lanes( npoints,
+                              [&]( const int rr )
+                              {
+                                 const double sval = sv[rr];
+                                 dst[rr]           = (TA) sval;
+                                 return sval * sval;
+                              } );
+      ka += npoints;
       return;
    }
 
    for ( int rr = 0; rr < npoints; rr++ )
    {
-      if ( pb != nullptr && pb[bx++] == 0.0 )
+      if ( pb[bx++] == 0.0 )
       {
          pa[ka++] = TA( 0 );
          continue;
@@ -129,11 +163,6 @@ static void fill_a_scan( const T* sv, const TA* pb, int& bx, TA* pa, int& ka, co
       const double sval = sv[rr];
       pa[ka++]          = (TA) sval;
       norm_a += sq( sval );
-
-      if ( norm_e != nullptr )
-      {
-         *norm_e += sq( sval );
-      }
    }
 }
 
@@ -150,8 +179,7 @@ static void fill_a_column( const US_SimCache::Sim&            sim,
                            int&                               ka,
                            const int                          nscans,
                            const int                          npoints,
-                           double&                            norm_a,
-                           double*                            norm_e )
+                           double&                            norm_a )
 {
    TA* pa = nnls_a.data();
 
@@ -159,11 +187,11 @@ static void fill_a_column( const US_SimCache::Sim&            sim,
    {
       if ( sim.is_float() )
       {
-         fill_a_scan( sim.fscan( ss ), pb, bx, pa, ka, npoints, norm_a, norm_e );
+         fill_a_scan( sim.fscan( ss ), pb, bx, pa, ka, npoints, norm_a );
       }
       else
       {
-         fill_a_scan( sim.dscan( ss ), pb, bx, pa, ka, npoints, norm_a, norm_e );
+         fill_a_scan( sim.dscan( ss ), pb, bx, pa, ka, npoints, norm_a );
       }
    }
 }
@@ -316,142 +344,168 @@ US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
    return cutoffs;
 }
 
-// Compute ||P_perp a||_2^2 across the data rows of all datasets in double
-// precision by summing squared centered values (val - shift)^2 per dataset,
-// without copying the full column.
+// Remove the noise means from the data rows of one data set of a vector (B
+//  or an A column):  the per-scan means (RI), the per-radius means of what is
+//  then left (TI), or both.  The removed means go to v_tilde and v_bar;  the
+//  return value is the sum of squares of the result.  The values are doubles
+//  or (float NNLS) floats;  means and differences are double, and each value
+//  is rounded once.
+template <class T>
+static double remove_noise_means( T*         vals,
+                                  const int  nscans,
+                                  const int  npoints,
+                                  const bool calc_ti,
+                                  const bool calc_ri,
+                                  double*    v_tilde,
+                                  double*    v_bar )
+{
+   if ( calc_ri )
+   { // Per-scan means:  average over radius at each time
+      const double avgscale = 1.0 / (double) npoints;
+
+      for ( int ss = 0; ss < nscans; ss++ )
+      {
+         const T* svals = vals + static_cast<size_t>( ss ) * npoints;
+         v_tilde[ss]    = sum_in_lanes( npoints, [&]( const int rr ) { return (double) svals[rr]; } ) * avgscale;
+      }
+   }
+
+   if ( calc_ti )
+   { // Per-radius means:  average over time at each radius
+      const double avgscale = 1.0 / (double) nscans;
+
+      for ( int rr = 0; rr < npoints; rr++ )
+      {
+         v_bar[rr] = 0.0;
+      }
+
+      for ( int ss = 0; ss < nscans; ss++ )
+      {
+         const T*     svals = vals + static_cast<size_t>( ss ) * npoints;
+         const double smean = calc_ri ? v_tilde[ss] : 0.0;
+
+         for ( int rr = 0; rr < npoints; rr++ )
+         {
+            v_bar[rr] += ( (double) svals[rr] - smean );
+         }
+      }
+
+      for ( int rr = 0; rr < npoints; rr++ )
+      {
+         v_bar[rr] *= avgscale;
+      }
+   }
+
+   double norm2 = 0.0;
+
+   for ( int ss = 0; ss < nscans; ss++ )
+   {
+      T*           svals = vals + static_cast<size_t>( ss ) * npoints;
+      const double smean = calc_ri ? v_tilde[ss] : 0.0;
+
+      if ( calc_ti )
+      {
+         norm2 += sum_in_lanes( npoints,
+                                [&]( const int rr )
+                                {
+                                   const double dval = ( (double) svals[rr] - smean ) - v_bar[rr];
+                                   svals[rr]         = (T) dval;
+                                   return dval * dval;
+                                } );
+      }
+      else
+      {
+         norm2 += sum_in_lanes( npoints,
+                                [&]( const int rr )
+                                {
+                                   const double dval = (double) svals[rr] - smean;
+                                   svals[rr]         = (T) dval;
+                                   return dval * dval;
+                                } );
+      }
+   }
+
+   return norm2;
+}
+
+// The noise means of a solve:  those removed from B and, column by column,
+//  from A.  A vector holds the data rows of each data set in turn;  any
+//  Tikhonov rows below them are noise-free and are left as they are.
+struct NoiseMeans
+{
+      NoiseMeans( const int noisflag, const QVector<int>& nscans, const QVector<int>& npoints, const int ncolumns ) :
+          calc_ti( ( noisflag & 1 ) != 0 ),
+          calc_ri( ( noisflag & 2 ) != 0 ),
+          nscans( nscans ),
+          npoints( npoints )
+      {
+         for ( int ee = 0; ee < nscans.size(); ee++ )
+         {
+            ntinois += npoints[ee];
+            nrinois += nscans[ee];
+         }
+
+         a_tilde.fill( 0.0, nrinois );
+         a_bar.fill( 0.0, ntinois );
+         L_tildes.fill( 0.0, static_cast<qsizetype>( ncolumns ) * nrinois );
+         L_bars.fill( 0.0, static_cast<qsizetype>( ncolumns ) * ntinois );
+      }
+
+      template <class T> void project_b( T* bvals )
+      {
+         project( bvals, a_tilde.data(), a_bar.data() );
+      }
+
+      // Project column number cc;  returns the squared norm of the result
+      template <class T> double project_column( T* col, const int cc )
+      {
+         return project(
+            col, L_tildes.data() + static_cast<size_t>( cc ) * nrinois, L_bars.data() + static_cast<size_t>( cc ) * ntinois );
+      }
+
+      template <class T> double project( T* vals, double* v_tilde, double* v_bar ) const
+      {
+         double norm2 = 0.0;
+
+         for ( int ee = 0; ee < nscans.size(); ee++ )
+         {
+            norm2 += remove_noise_means( vals, nscans[ee], npoints[ee], calc_ti, calc_ri, v_tilde, v_bar );
+            vals += static_cast<size_t>( nscans[ee] ) * npoints[ee];
+            v_tilde += nscans[ee];
+            v_bar += npoints[ee];
+         }
+
+         return norm2;
+      }
+
+      const bool         calc_ti;
+      const bool         calc_ri;
+      const QVector<int> nscans;      // Scans of each data set
+      const QVector<int> npoints;     // Radial points of each data set
+      int                ntinois = 0; // TI noise values of all data sets
+      int                nrinois = 0; // RI noise values of all data sets
+      QVector<double>    a_tilde;     // Data scan means
+      QVector<double>    a_bar;       // Data radius means
+      QVector<double>    L_tildes;    // Sim scan means
+      QVector<double>    L_bars;      // Sim radius means
+};
+
+// ||P_perp a||_2^2 across the data rows of all data sets, leaving the column
+//  as it is (the projection of a copy)
 template <class T>
 static double column_projected_norm2( const T* col, const QVector<int>& nscans, const QVector<int>& npoints, const int noisflag )
 {
-   const bool      calc_ti = ( ( noisflag & 1 ) != 0 );
-   const bool      calc_ri = ( ( noisflag & 2 ) != 0 );
-   const int       ndsets  = nscans.size();
-   double          proj2   = 0.0;
-   size_t          krow    = 0;
+   NoiseMeans means( noisflag, nscans, npoints, 1 );
+   size_t     ntotal = 0;
 
-   QVector<double> v_tilde;
-   QVector<double> v_bar;
-
-   for ( int ee = 0; ee < ndsets; ee++ )
+   for ( int ee = 0; ee < nscans.size(); ee++ )
    {
-      const int ns = nscans[ee];
-      const int np = npoints[ee];
-      const T*  dc = col + krow;
-
-      if ( !calc_ti && !calc_ri )
-      {
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T* row = dc + static_cast<size_t>( ss ) * np;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               const double val = row[rr];
-               proj2 += val * val;
-            }
-         }
-      }
-      else if ( calc_ri && !calc_ti )
-      {
-         const double inv_np = 1.0 / (double) np;
-
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T* row = dc + static_cast<size_t>( ss ) * np;
-            double   sum = 0.0;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               sum += row[rr];
-            }
-
-            const double smean = sum * inv_np;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               const double d = (double) row[rr] - smean;
-               proj2 += d * d;
-            }
-         }
-      }
-      else if ( calc_ti && !calc_ri )
-      {
-         const double inv_ns = 1.0 / (double) ns;
-         v_bar.fill( 0.0, np );
-
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T* row = dc + static_cast<size_t>( ss ) * np;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               v_bar[rr] += row[rr];
-            }
-         }
-
-         for ( int rr = 0; rr < np; rr++ )
-         {
-            v_bar[rr] *= inv_ns;
-         }
-
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T* row = dc + static_cast<size_t>( ss ) * np;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               const double d = (double) row[rr] - v_bar[rr];
-               proj2 += d * d;
-            }
-         }
-      }
-      else
-      { // Both TI and RI: subtract per-scan mean, then per-radius mean
-         const double inv_np = 1.0 / (double) np;
-         const double inv_ns = 1.0 / (double) ns;
-         v_tilde.resize( ns );
-         v_bar.fill( 0.0, np );
-
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T* row = dc + static_cast<size_t>( ss ) * np;
-            double   sum = 0.0;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               sum += row[rr];
-            }
-
-            const double smean = sum * inv_np;
-            v_tilde[ss]        = smean;
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               v_bar[rr] += ( (double) row[rr] - smean );
-            }
-         }
-
-         for ( int rr = 0; rr < np; rr++ )
-         {
-            v_bar[rr] *= inv_ns;
-         }
-
-         for ( int ss = 0; ss < ns; ss++ )
-         {
-            const T*     row   = dc + static_cast<size_t>( ss ) * np;
-            const double smean = v_tilde[ss];
-
-            for ( int rr = 0; rr < np; rr++ )
-            {
-               const double d = ( (double) row[rr] - smean ) - v_bar[rr];
-               proj2 += d * d;
-            }
-         }
-      }
-
-      krow += static_cast<size_t>( ns ) * np;
+      ntotal += static_cast<size_t>( nscans[ee] ) * npoints[ee];
    }
 
-   return proj2;
+   QVector<T> copy( col, col + ntotal );
+
+   return means.project_column( copy.data(), 0 );
 }
 
 double US_SolveSim::column_cancel_percent( const double*       col,
@@ -498,14 +552,19 @@ double US_SolveSim::column_cancel_percent( const double*       col,
    return qBound( 0.0, pct, 100.0 );
 }
 
+// Whether to cut the A column in col (its raw data rows).  Where means is
+//  given (noise fitted), a column that passes the raw signal cutoff is also
+//  projected in place here, as column cc of means:  it is still in cache.
 template <class T>
-static bool should_cut_column( const T*                    col,
+static bool should_cut_column( T*                          col,
                                const double                norm_a2,
                                const int                   ntotal,
                                const QVector<int>&         dscans,
                                const QVector<int>&         dpoints,
                                const int                   noisflag,
-                               const US_SolveSim::Cutoffs& cutoffs )
+                               const US_SolveSim::Cutoffs& cutoffs,
+                               NoiseMeans*                 means,
+                               const int                   cc )
 {
    if ( cutoffs.use_legacy_norm )
    {
@@ -524,17 +583,108 @@ static bool should_cut_column( const T*                    col,
       }
    }
 
-   if ( ( noisflag & 3 ) != 0 && cutoffs.noise_cancel_cut < 100.0 && norm_a2 > 0.0 )
-   {
-      const double proj_norm2 = column_projected_norm2( col, dscans, dpoints, noisflag );
+   const bool cancel_test = ( noisflag & 3 ) != 0 && cutoffs.noise_cancel_cut < 100.0 && norm_a2 > 0.0;
 
-      if ( proj_norm2 < norm_a2 * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01 )
+   if ( means == nullptr && !cancel_test )
+   {
+      return false;
+   }
+
+   const double proj_norm2 =
+      ( means != nullptr ) ? means->project_column( col, cc ) : column_projected_norm2( col, dscans, dpoints, noisflag );
+
+   return cancel_test && proj_norm2 < norm_a2 * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01;
+}
+
+// Solve the NNLS of a projected system (B and the columns of A, see
+//  NoiseMeans) and reconstruct the noise from the removed means
+template <class T>
+static int solve_projected( const NoiseMeans&        means,
+                            const int                nsolutes,
+                            const int                narows,
+                            QVector<T>&              nnls_a,
+                            QVector<T>&              nnls_b,
+                            QVector<T>&              nnls_x,
+                            QVector<double>&         tinvec,
+                            QVector<double>&         rinvec,
+                            const std::atomic<bool>* abort_flag,
+                            QVector<int>*            out_active )
+{
+   if ( out_active != nullptr )
+   {
+      out_active->clear();
+   }
+
+   // Concentrations are the NNLS solution of the projected system
+   int rc = 0;
+   if ( nsolutes > 0 )
+   {
+      rc = US_Nnls::solve(
+         nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
+      if ( out_active != nullptr && rc == 0 )
       {
-         return true;
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            if ( nnls_x[cc] > T( 0 ) )
+            {
+               out_active->append( cc );
+            }
+         }
       }
    }
 
-   return false;
+   // Noise is the data mean less the mean of the fitted simulations
+   if ( means.calc_ti )
+   {
+      for ( int rr = 0; rr < means.ntinois; rr++ )
+      {
+         double        tinoi = means.a_bar[rr];
+         const double* lbars = means.L_bars.constData();
+
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
+            if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
+            {
+               if ( out_active != nullptr )
+               {
+                  out_active->clear();
+               }
+               return 3;
+            }
+            tinoi -= nnls_x[cc] * lbars[static_cast<size_t>( cc ) * means.ntinois + rr];
+         }
+
+         tinvec[rr] = tinoi;
+      }
+   }
+
+   if ( means.calc_ri )
+   {
+      for ( int ss = 0; ss < means.nrinois; ss++ )
+      {
+         double        rinoi = means.a_tilde[ss];
+         const double* ltils = means.L_tildes.constData();
+
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
+            if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
+            {
+               if ( out_active != nullptr )
+               {
+                  out_active->clear();
+               }
+               return 3;
+            }
+            rinoi -= nnls_x[cc] * ltils[static_cast<size_t>( cc ) * means.nrinois + ss];
+         }
+
+         rinvec[ss] = rinoi;
+      }
+   }
+
+   return rc;
 }
 
 // Static function to check the grid size implied by data and model
@@ -830,6 +980,18 @@ DbgLv(1) << "   CR:B fill kodl" << kodl;
    QList< int > cutsols;       // List of original solute indecies for cuts
    QList< int > usesols;       // List of original solute indecies for used
 
+   // With noise, project each A column as soon as it is filled and in cache
+   //  (B after the fill, which reads it for the OD limit).  Band forming is
+   //  left to nnls_noise:  it can leave columns unfilled.
+   std::optional<NoiseMeans> noise_means;
+
+   if ( ( calc_ti || calc_ri ) && !banddthr )
+   {
+      noise_means.emplace( noisflag, dscans, dpoints, ksolutes );
+   }
+
+   NoiseMeans* fill_means = noise_means ? &*noise_means : nullptr;
+
    //=========================================================================
    // Build up the A matrix for one of three cases:
    //  (1) Normal:      stype=0;    s,k,constant-vbar
@@ -874,8 +1036,7 @@ DbgLv(2) << "   CR:BF s20wcorr D20wcorr" << dset->s20w_correction
             npoints     = edata->pointCount();
             nscans      = edata->scanCount();
             zcomponent.vbar20     = dset->vbar20;
-//            int kasub      = ka;
-            double norm_e  = 0.0;
+            //            int kasub      = ka;
 
             // Set model with standard space s and k
             if ( use_zsol )
@@ -1001,7 +1162,7 @@ DbgLv(1) << "   CR: A fill kodl" << kodl << "bndthr ksol" << banddthr << ksols
             if ( kodl == 0 )
             {  // Normal case of no ODlimit substitutions
 
-               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a, &norm_e );
+               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a );
                DbgLv( 1 ) << " T0O0:norm_of_the_vector" << norm_a << sim_vals.solutes[cc].s << sim_vals.solutes[cc].k;
                //------------------------------------------------
 
@@ -1017,32 +1178,10 @@ DbgLv(1) << "   CR: A fill kodl" << kodl << "bndthr ksol" << banddthr << ksols
             {  // Special case where ODlimit substitutions are in B matrix
 DbgLv(1)<<"stype==0 but from else part";
 
-fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a, &norm_e );
+fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a );
 DbgLv(1) << " T0O1:norm_of_the_vector" << norm_a << sim_vals.solutes[cc].s << sim_vals.solutes[cc].k;
             }
 
-#if 0
-            if ( dataset_count > 1 )
-            {  // Global-fit:  test each dataset portion of a column
-               // Compute Norm of A sub-column:  square root of sum-of-squares
-               norm_e         = norm_e > 0.0 ? sqrt( norm_e ) : 0.0;
-               enorms << norm_e;
-//               if ( norm_e < norm_cut )
-               if ( norm_e < norm_cs )
-               {  // Sub-column for dataset to be zeroed
-DbgLv(0) << "CR: NORM_E" << norm_e << norm_cut << "cc ee" << cc << ee;
-                  norm_s         = qMin( norm_s, norm_e );
-#if 0
-                  double sval    = norm_cut;
-                  int ksend      = kasub + ( nscans * npoints );
-                  for ( int ksa = kasub; ksa < ksend; ksa++ )
-                  {
-                     nnls_a[ ksa ]  = sval;
-                  }
-#endif
-               }
-            }
-#endif
 DbgLv(1) << "CR: NNLS A filled ee" << ee << lim_offs;
 DbgLv(1) << "CR: NNLS  &simdat" << &simdat;
 DbgLv(1) << "CR: NNLS  &model " << &model;
@@ -1070,7 +1209,8 @@ DbgLv(0)<< " norm_s norm_a norm_b" << norm_s << norm_a << norm_b
          }
 #endif
 
-         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
+         if ( should_cut_column(
+                 nnls_a.data() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs, fill_means, cc - count_cut ) )
          {                           // Column falls below raw RMS/norm or noise-cancellable cutoff:  skip column
             ka             = kacol;  // Reset to replace this column
             nsolutes--;              // Decrement solutes count
@@ -1292,11 +1432,11 @@ DbgLv(1) << "   CR: A-fill  bndthr" << banddthr << "kodl ksols" << kodl << ksols
 
             if ( kodl == 0 )
             {  // Normal case of no ODlimit substitutions
-               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a, nullptr );
+               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a );
             }
             else
             {  // Special case where ODlimit substitutions are in B matrix
-               fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a, nullptr );
+               fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a );
             }
 
 //DbgLv(1) << "CR: ks ka" << ks << ka
@@ -1314,7 +1454,8 @@ append_tikhonov_rows( nnls_a, ka, cc - count_cut, ksolutes, alphad );
          const double norm_a2 = norm_a;
          norm_a         = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 
-         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
+         if ( should_cut_column(
+                 nnls_a.data() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs, fill_means, cc - count_cut ) )
          {
             ka             = kacol;
             nsolutes--;
@@ -1472,11 +1613,11 @@ int ks=ka;
             // Populate the A matrix for the NNLS routine with simulation
             if ( kodl == 0 )
             {  // Normal case of no ODlimit substitutions
-               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a, nullptr );
+               fill_a_column( sim, nullptr, bx, nnls_a, ka, nscans, npoints, norm_a );
             }
             else
             {  // Special case where ODlimit substitutions are in B matrix
-               fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a, nullptr );
+               fill_a_column( sim, nnls_b.constData(), bx, nnls_a, ka, nscans, npoints, norm_a );
             }
 DbgLv(1) << "CR: ks ka" << ks << ka
  << "nnA s...k" << nnls_a[ks] << nnls_a[ks+1]
@@ -1492,7 +1633,8 @@ DbgLv(1) << "CR: ks ka" << ks << ka
          const double norm_a2 = norm_a;
          norm_a         = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 
-         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
+         if ( should_cut_column(
+                 nnls_a.data() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs, fill_means, cc - count_cut ) )
          {
             ka             = kacol;
             nsolutes--;
@@ -1655,8 +1797,18 @@ if ( calc_ti || calc_ri )
    DbgLv( 1 ) << "  noise NNLS: noisflag" << noisflag << "nscans npoints" << dscans << dpoints << "nsolutes narows" << nsolutes
               << narows;
 
-   int nnlsrc =
-      nnls_noise( noisflag, dscans, dpoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_ );
+   int nnlsrc = 0;
+
+   if ( noise_means )
+   { // The columns of A are projected already
+      noise_means->project_b( nnls_b.data() );
+      nnlsrc = solve_projected( *noise_means, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_ );
+   }
+   else
+   {
+      nnlsrc =
+         nnls_noise( noisflag, dscans, dpoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_ );
+   }
 
    if ( nnlsrc == 1 )
    { // Iteration limit:  concentrations are feasible, but not optimal
@@ -2183,79 +2335,6 @@ void US_SolveSim::abort_work()
    abort.store( true, std::memory_order_relaxed );
 }
 
-// Remove noise means from the data rows of one vector (B or an A column):
-//  subtract the per-scan means (RI), then the per-radius means of the
-//  result (TI); return the removed means in v_tilde and v_bar.  The values
-//  are doubles or (float NNLS) floats;  the means are double, and each
-//  value is computed in double and rounded once.
-template <class T>
-static void remove_noise_means( T*         vals,
-                                const int  nscans,
-                                const int  npoints,
-                                const bool calc_ti,
-                                const bool calc_ri,
-                                double*    v_tilde,
-                                double*    v_bar )
-{
-   if ( calc_ri )
-   { // Per-scan means:  average over radius at each time
-      double avgscale = 1.0 / (double) npoints;
-
-      for ( int ss = 0; ss < nscans; ss++ )
-      {
-         T*     svals = vals + static_cast<size_t>( ss ) * npoints;
-         double sum   = 0.0;
-
-         for ( int rr = 0; rr < npoints; rr++ )
-         {
-            sum += svals[rr];
-         }
-
-         v_tilde[ss] = sum * avgscale;
-
-         for ( int rr = 0; rr < npoints; rr++ )
-         {
-            svals[rr] = (T) ( svals[rr] - v_tilde[ss] );
-         }
-      }
-   }
-
-   if ( calc_ti )
-   { // Per-radius means:  average over time at each radius
-      double avgscale = 1.0 / (double) nscans;
-
-      for ( int rr = 0; rr < npoints; rr++ )
-      {
-         v_bar[rr] = 0.0;
-      }
-
-      for ( int ss = 0; ss < nscans; ss++ )
-      {
-         const T* svals = vals + static_cast<size_t>( ss ) * npoints;
-
-         for ( int rr = 0; rr < npoints; rr++ )
-         {
-            v_bar[rr] += svals[rr];
-         }
-      }
-
-      for ( int rr = 0; rr < npoints; rr++ )
-      {
-         v_bar[rr] *= avgscale;
-      }
-
-      for ( int ss = 0; ss < nscans; ss++ )
-      {
-         T* svals = vals + static_cast<size_t>( ss ) * npoints;
-
-         for ( int rr = 0; rr < npoints; rr++ )
-         {
-            svals[rr] = (T) ( svals[rr] - v_bar[rr] );
-         }
-      }
-   }
-}
-
 // Compute concentrations by NNLS with TI and/or RI noise algebraically removed
 template <class T>
 static int nnls_noise_t( const int                noisflag,
@@ -2275,133 +2354,28 @@ static int nnls_noise_t( const int                noisflag,
    {
       out_active->clear();
    }
-   const bool calc_ti = ( ( noisflag & 1 ) != 0 );
-   const bool calc_ri = ( ( noisflag & 2 ) != 0 );
-   const int  ndsets  = nscans.size();
-   int        ntinois = 0; // TI noise values of all data sets
-   int        nrinois = 0; // RI noise values of all data sets
-
-   for ( int ee = 0; ee < ndsets; ee++ )
+   // Also with no columns, and before the inputs are changed
+   if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
    {
-      ntinois += npoints[ee];
-      nrinois += nscans[ee];
+      return 3;
    }
 
-   QVector<double> a_tilde( nrinois, 0.0 ); // Data scan means
-   QVector<double> a_bar( ntinois, 0.0 );   // Data radius means
-   QVector<double> L_tildes( static_cast<qsizetype>( nsolutes ) * nrinois,
-                             0.0 ); // Sim scan means
-   QVector<double> L_bars( static_cast<qsizetype>( nsolutes ) * ntinois,
-                           0.0 ); // Sim radius means
-
    // Project data and simulations onto the complement of the noise
-   //  subspace, one data set at a time (data rows only; any Tikhonov rows
-   //  below are noise-free)
-   size_t          krow = 0; // First data row of a data set
-   int             kti  = 0; // First TI noise value of a data set
-   int             kri  = 0; // First RI noise value of a data set
+   //  subspace (data rows only)
+   NoiseMeans means( noisflag, nscans, npoints, nsolutes );
+   means.project_b( nnls_b.data() );
 
-   for ( int ee = 0; ee < ndsets; ee++ )
+   for ( int cc = 0; cc < nsolutes; cc++ )
    {
       /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
       if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
       {
          return 3;
       }
-      remove_noise_means(
-         nnls_b.data() + krow, nscans[ee], npoints[ee], calc_ti, calc_ri, a_tilde.data() + kri, a_bar.data() + kti );
-
-      for ( int cc = 0; cc < nsolutes; cc++ )
-      {
-         /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
-         if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
-         {
-            return 3;
-         }
-         remove_noise_means( nnls_a.data() + static_cast<size_t>( cc ) * narows + krow,
-                             nscans[ee],
-                             npoints[ee],
-                             calc_ti,
-                             calc_ri,
-                             L_tildes.data() + static_cast<size_t>( cc ) * nrinois + kri,
-                             L_bars.data() + static_cast<size_t>( cc ) * ntinois + kti );
-      }
-
-      krow += static_cast<size_t>( nscans[ee] ) * npoints[ee];
-      kti += npoints[ee];
-      kri += nscans[ee];
+      means.project_column( nnls_a.data() + static_cast<size_t>( cc ) * narows, cc );
    }
 
-   // Concentrations are the NNLS solution of the projected system
-   int rc = 0;
-   if ( nsolutes > 0 )
-   {
-      rc = US_Nnls::solve(
-         nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
-      if ( out_active != nullptr && rc == 0 )
-      {
-         for ( int cc = 0; cc < nsolutes; cc++ )
-         {
-            if ( nnls_x[cc] > T( 0 ) )
-            {
-               out_active->append( cc );
-            }
-         }
-      }
-   }
-
-   // Noise is the data mean less the mean of the fitted simulations
-   if ( calc_ti )
-   {
-      for ( int rr = 0; rr < ntinois; rr++ )
-      {
-         double        tinoi = a_bar[rr];
-         const double* lbars = L_bars.constData() + rr;
-
-         for ( int cc = 0; cc < nsolutes; cc++ )
-         {
-            /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
-            if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
-            {
-               if ( out_active != nullptr )
-               {
-                  out_active->clear();
-               }
-               return 3;
-            }
-            tinoi -= nnls_x[cc] * lbars[static_cast<size_t>( cc ) * ntinois];
-         }
-
-         tinvec[rr] = tinoi;
-      }
-   }
-
-   if ( calc_ri )
-   {
-      for ( int ss = 0; ss < nrinois; ss++ )
-      {
-         double        rinoi = a_tilde[ss];
-         const double* ltils = L_tildes.constData() + ss;
-
-         for ( int cc = 0; cc < nsolutes; cc++ )
-         {
-            /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
-            if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
-            {
-               if ( out_active != nullptr )
-               {
-                  out_active->clear();
-               }
-               return 3;
-            }
-            rinoi -= nnls_x[cc] * ltils[static_cast<size_t>( cc ) * nrinois];
-         }
-
-         rinvec[ss] = rinoi;
-      }
-   }
-
-   return rc;
+   return solve_projected( means, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, abort_flag, out_active );
 }
 
 int US_SolveSim::nnls_noise( const int                noisflag,

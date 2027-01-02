@@ -257,3 +257,56 @@ TEST_F( US_StiffBaseTest, RectangleElementMatchesQuadrilateralQuadrature )
    deleteMatrix( stifQ, 4 );
    deleteMatrix( stifR, 4 );
 }
+
+TEST_F( US_StiffBaseTest, SideSumsMatchQuadrilateralQuadrature )
+{
+   // Elements with edges at times 0 and dt, as the moving meshes have:  the
+   // sums over the test functions of each side must match CompLocalStif
+   double**     stif   = createMatrix( 4 );
+   double       maxerr = 0.0;
+   // Left and right radius at time 0, and right and left radius at time dt, of
+   // three elements:  moving to the right, moving to the left, and fixed
+   const double x0[3]  = { 6.500, 6.507, 6.500 };
+   const double x1[3]  = { 6.507, 6.512, 6.507 };
+   const double x2[3]  = { 6.512, 6.507, 6.507 };
+   const double x3[3]  = { 6.507, 6.500, 6.500 };
+
+   for ( const double dt : { 0.1, 2.0, 30.0, 300.0 } )
+   {
+      for ( const double D : { 1.0e-7, 6.0e-7 } )
+      {
+         for ( const double sw2 : { -1.4e-5, 0.0, 1.4e-5, 5.5e-5 } )
+         {
+            double        left[4][3];
+            double        right[4][3];
+            double* const lefts[4]  = { left[0], left[1], left[2], left[3] };
+            double* const rights[4] = { right[0], right[1], right[2], right[3] };
+            stiffBase->CompSideStif( 3, x0, x1, x2, x3, dt, D, sw2, lefts, rights );
+
+            for ( int k = 0; k < 3; k++ )
+            {
+               double xd[4][2] = { { x0[k], 0.0 }, { x1[k], 0.0 }, { x2[k], dt }, { x3[k], dt } };
+               stiffBase->CompLocalStif( 4, xd, D, sw2, stif );
+
+               double scale = 0.0;
+               for ( int j = 0; j < 4; j++ )
+               {
+                  for ( int i = 0; i < 4; i++ )
+                  {
+                     scale = std::max( scale, std::abs( stif[j][i] ) );
+                  }
+               }
+               for ( int j = 0; j < 4; j++ )
+               {
+                  maxerr = std::max( maxerr, std::abs( left[j][k] - stif[j][0] - stif[j][3] ) / scale );
+                  maxerr = std::max( maxerr, std::abs( right[j][k] - stif[j][1] - stif[j][2] ) / scale );
+               }
+            }
+         }
+      }
+   }
+
+   EXPECT_LT( maxerr, 1e-11 ) << "Side sums differ from quadrature";
+
+   deleteMatrix( stif, 4 );
+}
