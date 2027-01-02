@@ -162,8 +162,24 @@ DbgLv(1) << "TRP:  csizw cminw" << csizw << cminw;
    mainLayout->setStretchFactor( leftLayout,  3 );
    mainLayout->setStretchFactor( rightLayout, 5 );
 
-   connect( pb_scan,   &QAbstractButton::clicked,
-            this,      &US_RpScan::scan );
+   // scan() processes events:  no second scan while one runs.  The focus is
+   // cleared first, so that disabling does not move it to another button
+   connect( pb_scan,
+            &QAbstractButton::clicked,
+            this,
+            [this, pb_scan]()
+            {
+               const bool focused = pb_scan->hasFocus();
+               pb_scan->clearFocus();
+               pb_scan->setEnabled( false );
+               scan();
+               pb_scan->setEnabled( true );
+
+               if ( focused )
+               {
+                  pb_scan->setFocus();
+               }
+            } );
    connect( pb_help,   &QAbstractButton::clicked,
             this,      &US_RpScan::help );
    connect( pb_cancel, &QAbstractButton::clicked,

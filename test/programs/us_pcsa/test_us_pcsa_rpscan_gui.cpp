@@ -430,6 +430,93 @@ class US_PcsaRpScanGuiTest : public QObject
          QVERIFY( selected >= 0.1 && selected <= 0.8 );
       }
 
+      void noSecondScanWhileScanning_data()
+      {
+         QTest::addColumn<int>( "threads" );
+         QTest::addColumn<double>( "end" );      // Alphas from 0.2 to this
+         QTest::addColumn<QString>( "debug" );   // Debug text
+         QTest::addColumn<QString>( "stopped" ); // Part of the warning, if any
+
+         for ( int threads : { 1, 4 } )
+         {
+            const QByteArray suffix = threads == 1 ? ", one thread" : ", four threads";
+            QTest::newRow( "full scan" + suffix ) << threads << 0.8 << "" << "";
+            QTest::newRow( "unusable range" + suffix ) << threads << 0.1 << "" << "below";
+            QTest::newRow( "every solute cut" + suffix ) << threads << 0.8 << "rmsCutoff=1e30" << "No solute";
+         }
+      }
+
+      void noSecondScanWhileScanning()
+      {
+         QFETCH( int, threads );
+         QFETCH( double, end );
+         QFETCH( QString, debug );
+         QFETCH( QString, stopped );
+         US_Settings::set_debug_text( QStringList( { debug } ) );
+
+         int                       nthr  = threads;
+         double                    alpha = 0.0;
+
+         // What a single scan shows
+         QScopedPointer<US_RpScan> reference( new_dialog( nthr, alpha ) );
+         set_range( reference.data(), 0.2, end, 0.1 );
+         const QStringList      expected_messages = run_scan( reference.data() );
+         const QVector<QPointF> expected_points   = curve_points( reference.data() );
+         QCOMPARE( expected_messages.size(), stopped.isEmpty() ? 0 : 1 );
+         QVERIFY( stopped.isEmpty() || expected_messages[0].contains( stopped ) );
+         reference.reset();
+
+         QScopedPointer<US_RpScan> dialog( new_dialog( nthr, alpha ) );
+         set_range( dialog.data(), 0.2, end, 0.1 );
+         QPushButton* start  = button( dialog.data(), "Start Scan" );
+         QLineEdit*   status = nullptr;
+
+         for ( QLineEdit* le : dialog->findChildren<QLineEdit*>() )
+         {
+            if ( le->isReadOnly() && le->text().isEmpty() )
+            {
+               status = le;
+            }
+         }
+
+         QVERIFY( status != nullptr );
+         dialog->activateWindow();
+         QVERIFY( QTest::qWaitForWindowActive( dialog.data() ) );
+         start->setFocus();
+         QVERIFY( start->hasFocus() );
+
+         // The scan writes to the status line as it goes;  click again at the
+         // first change
+         int  changes  = 0;
+         int  enabled  = 0;
+         int  finished = 0;
+         bool moved    = false;
+         connect( status,
+                  &QLineEdit::textChanged,
+                  dialog.data(),
+                  [&]( const QString& text )
+                  {
+                     enabled += start->isEnabled() ? 1 : 0;
+                     finished += text.contains( "alphas evaluated" ) ? 1 : 0;
+                     moved = moved || qobject_cast<QPushButton*>( QApplication::focusWidget() ) != nullptr;
+
+                     if ( ++changes == 1 )
+                     {
+                        QTest::mouseClick( start, Qt::LeftButton );
+                     }
+                  } );
+
+         QCOMPARE( run_scan( dialog.data() ), expected_messages );
+
+         QVERIFY( changes > 0 );
+         QCOMPARE( enabled, 0 );
+         QCOMPARE( finished, stopped.isEmpty() ? 1 : 0 );
+         QVERIFY( !moved );
+         QVERIFY( start->isEnabled() );
+         QCOMPARE( dialog->focusWidget(), start );
+         QCOMPARE( curve_points( dialog.data() ), expected_points );
+      }
+
    private:
       void set_range( US_RpScan* dialog, double start, double end, double increment )
       {
