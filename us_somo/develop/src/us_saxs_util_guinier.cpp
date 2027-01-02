@@ -284,7 +284,7 @@ bool US_Saxs_Util::guinier_fit2(
 
    for ( unsigned int i = 0; i < wave[tag].q.size() - pointsmin; i++ )
    {
-      for ( unsigned int j = i + pointsmin - 1; j < wave[tag].q.size() && j - i <= pointsmax; j++ )
+      for ( unsigned int j = i + pointsmin - 1; j < wave[tag].q.size() && j - i < pointsmax; j++ )
       {
          QString mylog; // only keep the good ones
          if ( sqrt(wave[tag].q[j]) > guiniermaxq )

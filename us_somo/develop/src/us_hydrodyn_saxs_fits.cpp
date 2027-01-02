@@ -531,6 +531,8 @@ void US_Hydrodyn_Saxs::calc_iqq_best_fit( QString /* title */, QString csv_filen
       names.   push_back( qsl_plotted_iq_names[ i ] );
    }
 
+   map < QString, QString > scaling = plotted_iq_names_to_scaling;
+
    editor->append("Running best fit\n");
    clear_plot_saxs( true );
 
@@ -601,6 +603,7 @@ void US_Hydrodyn_Saxs::calc_iqq_best_fit( QString /* title */, QString csv_filen
    {
       plot_one_iqq( qs[ i ], Is[ i ], I_errors[ i ], names[ i ] );
    }
+   restore_scaling( scaling );
    
    if ( is_nonzero_vector( nnls_errors ) )
    {
@@ -1226,7 +1229,7 @@ void US_Hydrodyn_Saxs::calc_nnls_fit( QString title, QString csv_filename )
                                         // true,
                                         // true,
                                         // use_error.size(),
-                                        pen_width
+                                        pr_pen_width
                                         );
       saxs_residuals_window->show();
    }
@@ -1628,7 +1631,7 @@ void US_Hydrodyn_Saxs::calc_best_fit( QString title, QString csv_filename )
                                         // true,
                                         // true,
                                         // use_error.size(),
-                                        pen_width
+                                        pr_pen_width
                                         );
       saxs_residuals_window->show();
    }

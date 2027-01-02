@@ -195,13 +195,14 @@ void US_Hydrodyn_SasOptionsGuinier::setupGUI()
    le_pointsmin->setValidator( new QIntValidator( le_pointsmin ) );
    ( (QIntValidator *)le_pointsmin->validator() )->setRange( 4, 50 );
    le_pointsmin->setText( QString( "%1" ).arg( (*saxs_options).pointsmin ) );
+   pointsmin_entered = (*saxs_options).pointsmin;
    le_pointsmin->setEnabled(true);
    le_pointsmin->setFont(QFont(USglobal->config_list.fontFamily, USglobal->config_list.fontSize));
    le_pointsmin->setPalette( PALET_NORMAL );
    AUTFBACK( le_pointsmin );
    connect(le_pointsmin, SIGNAL( textChanged( const QString & )), SLOT(update_pointsmin( const QString & )));
 
-   lbl_pointsmax = new QLabel(us_tr(" Maximum number of points : "), this);
+   lbl_pointsmax = new QLabel(us_tr(" Maximum number of points\n (Search modes only) : "), this);
    lbl_pointsmax->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
    lbl_pointsmax->setPalette( PALET_LABEL );
    AUTFBACK( lbl_pointsmax );
@@ -771,6 +772,7 @@ void US_Hydrodyn_SasOptionsGuinier::update_cs_qend( const QString & str )
 void US_Hydrodyn_SasOptionsGuinier::update_pointsmin( const QString & str )
 {
    unsigned int val = str.toUInt();
+   pointsmin_entered = val;
    (*saxs_options).pointsmin = (unsigned int) val;
    if ( (*saxs_options).pointsmax < (unsigned int) val )
    {
@@ -784,10 +786,14 @@ void US_Hydrodyn_SasOptionsGuinier::update_pointsmax( const QString & str )
 {
    unsigned int val = str.toUInt();
    (*saxs_options).pointsmax = val;
-   if ( (*saxs_options).pointsmin > val )
+   // called at every keystroke: the minimum is the one entered again, once the maximum typed is not below it
+   unsigned int pointsmin = pointsmin_entered < val ? pointsmin_entered : val;
+   if ( (*saxs_options).pointsmin != pointsmin )
    {
-      (*saxs_options).pointsmin = val;
-      le_pointsmin->setText( QString( "%1" ).arg( val ) );
+      (*saxs_options).pointsmin = pointsmin;
+      disconnect(le_pointsmin, SIGNAL( textChanged( const QString & )), 0, 0 );
+      le_pointsmin->setText( QString( "%1" ).arg( pointsmin ) );
+      connect(le_pointsmin, SIGNAL( textChanged( const QString & )), SLOT(update_pointsmin( const QString & )));
    }
    //   ((US_Hydrodyn *)us_hydrodyn)->display_default_differences();
 }
