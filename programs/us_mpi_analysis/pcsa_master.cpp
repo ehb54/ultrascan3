@@ -2,7 +2,6 @@
 #include "us_constants.h"
 #include "us_math2.h"
 #include "us_mpi_analysis.h"
-#include "us_nnls.h"
 #include "us_simparms.h"
 #include "us_sleep.h"
 #include "us_util.h"
@@ -1581,6 +1580,7 @@ double US_MPI_Analysis::alpha_scan()
    const int nscans  = data_sets[current_dataset]->run_data.scanCount();
    const int npoints = data_sets[current_dataset]->run_data.pointCount();
    int          nisols  = mrec.isolutes.size();
+   const int    ntotal  = is_global_fit ? total_points : ( nscans * npoints );
    QVector<int> active_seed;
 
    for ( int ja = 0; ja < nalpha; ja++ )
@@ -1605,9 +1605,12 @@ double US_MPI_Analysis::alpha_scan()
          DbgLv( 1 ) << "ASCN: columns kept" << nisols << "of" << mrec.isolutes.size();
       }
 
-      else
-      { // After 1st, regularize by modifying A matrix diagonal, then NNLS (warm-started)
-         apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b, nscans, npoints, nisols, v_vari, v_xnsq, &active_seed );
+      // After 1st, refit the saved A and B at this alpha (warm-started)
+      else if ( !US_SolveSim::refit_alpha( calpha, sv_nnls_a, sv_nnls_b, ntotal, nisols, v_vari, v_xnsq, &active_seed ) )
+      {
+         DbgLv( 0 ) << "ASCN: saved A and B too small for" << ntotal << "points and" << nisols << "columns; using the default alpha"
+                    << alphadef;
+         return alphadef;
       }
 
       varias[ ja ]       = v_vari;
@@ -1698,109 +1701,6 @@ double US_MPI_Analysis::alpha_scan()
    calpha        = good_fit ? calpha : alphadef;
 
    return calpha;
-}
-
-void US_MPI_Analysis::apply_alpha( const double     alpha_val,
-                                   QVector<double>* psv_nnls_a,
-                                   QVector<double>* psv_nnls_b,
-                                   const int        nscans,
-                                   const int        npoints,
-                                   const int        nisols,
-                                   double&          variance,
-                                   double&          xnormsq,
-                                   QVector<int>*    active_seed ) const
-{
-   const int ntotal = is_global_fit ? total_points : ( nscans * npoints );
-   const int narows = ntotal + nisols;
-   int       ncsols = 0;
-   variance         = 0.0;
-   xnormsq          = 0.0;
-   QVector<double> nnls_x;
-   QVector<double> simdat;
-   nnls_x.fill( 0.0, nisols );
-   simdat.fill( 0.0, ntotal );
-
-   // Compute the X vector using NNLS
-   if ( nisols > 0 )
-   {
-      if ( US_Nnls::preserves_inputs() )
-      { // Stream A and B read-only with virtual Tikhonov rows alpha_val * I,
-         // warm-started from the previous alpha when a seed is provided
-         US_Nnls::Options opts;
-         if ( active_seed != nullptr && !active_seed->isEmpty() )
-         {
-            opts.initial_active = active_seed->constData();
-            opts.initial_nsetp  = active_seed->size();
-         }
-         US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
-                                  narows,
-                                  ntotal,
-                                  nisols,
-                                  psv_nnls_b->constData(),
-                                  nnls_x.data(),
-                                  alpha_val,
-                                  nullptr,
-                                  nullptr,
-                                  nullptr,
-                                  0,
-                                  nullptr,
-                                  opts );
-      }
-      else
-      { // External _BF_NNLS_ may mutate A and B: use local copies
-         int             dx     = ntotal;
-         const int       dinc   = ntotal + nisols + 1;
-         QVector<double> nnls_a = *psv_nnls_a;
-         QVector<double> nnls_b = *psv_nnls_b;
-
-         for ( int cc = 0; cc < nisols; cc++ )
-         {
-            nnls_a[dx] = alpha_val;
-            dx += dinc;
-         }
-
-         // No options, so that the solve is delegated to libnnls
-         US_Nnls::solve( nnls_a.data(), narows, narows, nisols, nnls_b.data(), nnls_x.data() );
-      }
-   }
-   if ( active_seed != nullptr )
-   {
-      active_seed->clear();
-      for ( int cc = 0; cc < nisols; cc++ )
-      {
-         if ( nnls_x[cc] > 0.0 )
-         {
-            active_seed->append( cc );
-         }
-      }
-   }
-
-   // Construct the output solutes and the implied simulation and xnorm-sq
-   for ( int cc = 0; cc < nisols; cc++ )
-   {
-      const double soluval = nnls_x[cc]; // Computed concentration, this solute
-
-      if ( soluval > 0.0 )
-      {
-         xnormsq     += sq( soluval );
-         ncsols++;
-         int aa       = cc * narows;
-
-         for ( int kk = 0; kk < ntotal; kk++ )
-         {
-            simdat[ kk ]   += ( soluval * (*psv_nnls_a)[ aa++ ] );
-         }
-      }
-   }
-
-   // Calculate the sum for the variance computation
-   for ( int kk = 0; kk < ntotal; kk++ )
-   {
-      variance    += sq( ( (*psv_nnls_b)[ kk ] - simdat[ kk ] ) );
-   }
-
-   // Return computed variance and xnorm-sq
-   variance    /= (double)ntotal;
 }
 
 // Fill the job queue, using the list of initial solutes

@@ -77,8 +77,15 @@ class US_RpScan : public US_WidgetsDialog
       QVector< double >  sv_nnls_a;
       QVector< double >  sv_nnls_b;
 
+      bool                             refit_failed; // A thread could not refit from the saved A,B
+
       // Fit the first alpha and save A and B;  stop the scan if all solutes are cut
       bool                             first_fit( double&, double&, int& );
+
+      //! \brief Drop the scan and its curve, restore the alpha passed in and
+      //!        tell the user why
+      //! \param msg  Reason and remedy, for the status line and a message box
+      void                             stop_scan( const QString& msg );
 
    protected:
       US_Help       showHelp;
@@ -91,9 +98,6 @@ class US_RpScan : public US_WidgetsDialog
       void plot_data  ( void   );
       void mouse      ( const QPointF& );
       void process_job( WorkerThreadPc* );
-      void apply_alpha( const double,
-                        QVector< double >*, QVector< double >*,
-                        const int, const int, const int, double&, double& );
 
       void help       ( void )
       { showHelp.show_help( "manual/pcsa/pcsa_rpscan.html" ); };

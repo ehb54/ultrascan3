@@ -16,6 +16,8 @@ The dialog begins with the final best model from an initial PCSA scan. The user 
 
 If no solute of the model gives enough signal for a fit, the scan stops with a message and plots nothing. Choose another model or check the data.
 
+The scan also does not start, and says what to change, if the ending Alpha is below the starting one, the increment is zero, or there would be more than 10000 Alphas; equal starting and ending values scan that one Alpha. With fewer than seven Alphas no red or cyan lines are drawn, and the middle Alpha is selected.
+
 
 Sample Regularization Parameter Scan Dialogs: 
 ---------------------------------------------

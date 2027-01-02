@@ -441,6 +441,21 @@ EXPECT_DOUBLE_EQ(xnear, 3.0) << "Should return the single point x";
 EXPECT_DOUBLE_EQ(ynear, 7.0) << "Should return the single point y";
 }
 
+TEST_F( TestUSMath2Unit, NearestCurvePointSinglePointInterpolated )
+{
+   // A curve of one point has no neighbor to interpolate with
+   QVector<double> xs = { 3.0 }, ys = { 7.0 }, zs = { 0.5 };
+   double          xgiven = 2.0, ygiven = 5.0;
+   double          xnear, ynear, znear;
+
+   int index = US_Math2::nearest_curve_point( xs.data(), ys.data(), 1, true, xgiven, ygiven, &xnear, &ynear, zs.data(), &znear );
+
+   EXPECT_EQ( index, 0 );
+   EXPECT_DOUBLE_EQ( xnear, 3.0 );
+   EXPECT_DOUBLE_EQ( ynear, 7.0 );
+   EXPECT_DOUBLE_EQ( znear, 0.5 );
+}
+
 TEST_F(TestUSMath2Unit, NearestCurvePointWithZValues) {
 // Test nearest curve point with additional z values
 QVector<double> xs = {1.0, 2.0, 3.0};

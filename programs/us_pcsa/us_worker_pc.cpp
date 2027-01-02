@@ -4,9 +4,7 @@
 #include "us_astfem_rsa.h"
 #include "us_constants.h"
 #include "us_math2.h"
-#include "us_memory.h"
 #include "us_model.h"
-#include "us_nnls.h"
 #include "us_settings.h"
 #include "us_sleep.h"
 #include "us_util.h"
@@ -102,6 +100,7 @@ DbgLv(1) << "PC(WT): get_result IN";
    workout.noisf    = noisflag;
    workout.nnls_cols = nnls_cols;
    workout.depth    = depth;
+   workout.refit_ok  = refit_ok;
 
    workout.isolutes = solutes_i;
    workout.csolutes = solutes_c;
@@ -189,10 +188,9 @@ DbgLv(1) << phdr << "sim,res ptCounts" << sim_vals.sim_data.pointCount()
       double xnormsq      = 0.0;
       double alpha        = sim_vals.alpha;
 
-DbgLv(1) << phdr << "   call apply_alpha" << alpha;
-      apply_alpha( alpha, psv_nnls_a, psv_nnls_b,
-            nscans, npoints, nisols, variance, xnormsq );
-DbgLv(1) << phdr << "     get apply_alpha: vari xnsq" << variance << xnormsq;
+      // No lock:  the saved matrices are only read while the scan threads run
+      refit_ok = US_SolveSim::refit_alpha( alpha, *psv_nnls_a, *psv_nnls_b, nscans * npoints, nisols, variance, xnormsq );
+      DbgLv( 1 ) << phdr << "alpha" << alpha << "vari xnsq" << variance << xnormsq;
 
       sim_vals.variance   = variance;
       sim_vals.xnormsq    = xnormsq;
@@ -207,129 +205,3 @@ void WorkerThreadPc::forward_progress( int steps )
 {
    emit work_progress( steps );
 }
-
-void WorkerThreadPc::apply_alpha( const double alpha,
-      QVector< double >* psv_nnls_a, QVector< double >* psv_nnls_b,
-      const int nscans, const int npoints, const int nisols,
-      double& variance, double& xnormsq )
-{
-QString phdr = QString( "wAA:%1:%2:" ).arg(taskx).arg(thrn);
-   int    ntotal   = nscans * npoints;
-   int    narows   = ntotal + nisols;
-   int    navals   = narows * nisols;
-   int    ncsols   = 0;
-   variance        = 0.0;
-   xnormsq         = 0.0;
-   QVector<double> nnls_x( nisols, 0.0 ); // Local copy of x matrix
-   QVector<double> simdat;                // Simulation vector
-   double*         x_ptr = nnls_x.data();
-   const double*   a_ptr = nullptr;
-   const double*   b_ptr = nullptr;
-   int             kavl  = 0;
-
-   if ( nisols <= 0 )
-   {
-      mutex.lock();
-      a_ptr = psv_nnls_a->constData();
-      b_ptr = psv_nnls_b->constData();
-      kavl  = psv_nnls_a->size();
-      mutex.unlock();
-   }
-   else if ( US_Nnls::preserves_inputs() )
-   { // Stream shared read-only A and B with virtual Tikhonov diagonal alpha * I
-      mutex.lock();
-      a_ptr = psv_nnls_a->constData();
-      b_ptr = psv_nnls_b->constData();
-      kavl  = psv_nnls_a->size();
-      mutex.unlock();
-
-      DbgLv( 1 ) << phdr << " ns np ni na" << nscans << npoints << nisols << narows;
-      DbgLv( 1 ) << phdr << " alpha" << alpha;
-      DbgLv( 1 ) << phdr << "pre-nnls";
-      US_Nnls::solve_tikhonov( a_ptr, narows, ntotal, nisols, b_ptr, x_ptr, alpha );
-      DbgLv( 1 ) << phdr << "post-nnls  rss_now" << US_Memory::rss_now();
-   }
-   else
-   { // External _BF_NNLS_ may mutate A and B: use local copies
-      QVector<double> nnls_a( navals );
-      QVector<double> nnls_b( narows );
-
-      mutex.lock();
-
-      for ( int jj = 0; jj < navals; jj++ )
-      {
-         nnls_a[jj] = psv_nnls_a->at( jj );
-      }
-
-      for ( int jj = 0; jj < narows; jj++ )
-      {
-         nnls_b[jj] = psv_nnls_b->at( jj );
-      }
-
-      kavl = psv_nnls_a->size();
-      mutex.unlock();
-      DbgLv( 1 ) << phdr << " ns np ni na" << nscans << npoints << nisols << narows;
-
-      // Replace alpha in the diagonal of the lower square of A
-      double* wa_ptr = nnls_a.data();
-      double* wb_ptr = nnls_b.data();
-      int     dx     = ntotal;
-      int     dinc   = narows + 1;
-      DbgLv( 1 ) << phdr << " alpha" << alpha << "dx dinc" << dx << dinc;
-
-      for ( int cc = 0; cc < nisols; cc++, dx += dinc )
-      {
-         wa_ptr[dx] = alpha;
-      }
-
-      // Compute the X vector using NNLS
-      DbgLv( 1 ) << phdr << "pre-nnls";
-      US_Nnls::solve( wa_ptr, narows, narows, nisols, wb_ptr, x_ptr );
-      DbgLv( 1 ) << phdr << "post-nnls  rss_now" << US_Memory::rss_now();
-      nnls_a.clear();
-      nnls_b.clear();
-      a_ptr = psv_nnls_a->constData();
-      b_ptr = psv_nnls_b->constData();
-   }
-
-   simdat.fill( 0.0, ntotal );     // Initialize simulation vector
-   int ktot = simdat.size();
-   DbgLv( 1 ) << phdr << "  simdat fill ktot,kavl,naro" << ktot << kavl << narows << "rss_now" << US_Memory::rss_now();
-   double* s_ptr = simdat.data();
-
-   // Construct the output solutes and the implied simulation and xnorm-sq
-   for ( int cc = 0; cc < nisols; cc++ )
-   {
-      double soluval = x_ptr[cc]; // Computed concentration, this solute
-
-      if ( soluval > 0.0 )
-      {
-         xnormsq += sq( soluval );
-         int aa = cc * narows;
-
-         for ( int kk = 0; kk < ntotal; kk++ )
-         {
-            s_ptr[kk] += ( soluval * a_ptr[aa++] );
-         }
-
-         ncsols++;
-      }
-   }
-
-   // Calculate the sum for the variance computation
-   for ( int kk = 0; kk < ntotal; kk++ )
-   {
-      variance       += sq( ( b_ptr[ kk ] - s_ptr[ kk ] ) );
-   }
-DbgLv(1) << phdr << "    ntot ncsols" << ntotal << ncsols
- << "varisum" << variance;
-
-   // Return computed variance and xnorm-sq
-   variance         /= (double)ntotal;
-DbgLv(1) << phdr << " alpha" << alpha << "vari xnsq" << variance << xnormsq;
-int mm = npoints / 2;
-DbgLv( 1 ) << phdr << " mm=" << mm << "a[m] b[m] s[m]" << ( kavl > mm ? ( *psv_nnls_a )[mm] : 0.0 )
-           << ( psv_nnls_b->size() > mm ? ( *psv_nnls_b )[mm] : 0.0 ) << ( simdat.size() > mm ? simdat[mm] : 0.0 ) << "rss_now"
-           << US_Memory::rss_now();
-}
-

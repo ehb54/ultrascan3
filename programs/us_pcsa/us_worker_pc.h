@@ -26,7 +26,8 @@ typedef struct work_packet_pc_s
    int     depth;      //!< depth (0->fit, 1->alpha-scan)
    int     state;      //!< state flag (0-3 for READY,RUNNING,COMPLETE,ABORTED)
    int     noisf;      //!< noise flag (0-3 for NONE,TI,RI,BOTH)
-   int                            nnls_cols = -1; //!< fitted A-matrix columns for alpha scan (< 0 uses isolutes.size())
+   int                            nnls_cols = -1;   //!< fitted A-matrix columns for alpha scan (< 0 uses isolutes.size())
+   bool                           refit_ok  = true; //!< false if the saved A,B do not fit the counts
 
    double  str_y;      //!< model start y value
    double  end_y;      //!< model end   y value
@@ -82,10 +83,7 @@ class WorkerThreadPc : public QThread
 
       void calc_residuals   ( void );
       void calc_resids_ratio( void );
-      long int max_rss      ( void );
-      void apply_alpha      ( const double,
-            QVector< double >*, QVector< double >*,
-            const int, const int, const int, double&, double& );
+      long int                       max_rss( void );
 
       QMutex   mutex;        // mutex
 
@@ -107,6 +105,7 @@ class WorkerThreadPc : public QThread
       int                            npoints  = 0;  // number of radius points in experiment
       int                            nsolutes = 0;  // number of input solutes for this task
       int                            nnls_cols = -1; // fitted A-matrix columns for alpha scan
+      bool                           refit_ok  = true; // result of the alpha scan task
       int                            noisflag = 0;  // noise flag (0-3 for NONE|TI|RI|BOTH)
       int     dbg_level;     // debug flag
 

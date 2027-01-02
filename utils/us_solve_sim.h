@@ -176,6 +176,28 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //! \brief Parse raw-signal and noise-cancellable solute cutoffs from debug_text
     static Cutoffs read_cutoffs( const QStringList& debug_text = US_Settings::debug_text() );
 
+    //! \brief Variance and xnorm-squared of a fit at another regularization
+    //!        parameter, from the A and B saved by calc_residuals with padAB.
+    //!        A and B are only read, so threads may share them.
+    //! \param alpha       Regularization parameter
+    //! \param nnls_a      Saved A, (ntotal + ncols) x ncols
+    //! \param nnls_b      Saved B, at least ntotal + ncols values
+    //! \param ntotal      Number of data points
+    //! \param ncols       Number of columns:  last_nsolutes() of that fit
+    //! \param variance    Returned variance
+    //! \param xnormsq     Returned sum of squared concentrations
+    //! \param active_set  Optional columns with a concentration above zero:
+    //!                    read to warm-start the solve, and updated
+    //! \returns           False, with no fit, if A or B is too small for the counts
+    static bool    refit_alpha( double                 alpha,
+                                const QVector<double>& nnls_a,
+                                const QVector<double>& nnls_b,
+                                int                    ntotal,
+                                int                    ncols,
+                                double&                variance,
+                                double&                xnormsq,
+                                QVector<int>*          active_set = nullptr );
+
     //! \brief Percentage of a simulation column's energy absorbed by fitted
     //!        TI/RI noise (across all datasets in the solve)
     static double column_cancel_percent( const double* col, const QVector<int>& nscans, const QVector<int>& npoints, int noisflag );
@@ -204,6 +226,14 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //! \param ASave          Optional pointer for saving A matrix
     //! \param BSave          Optional pointer for saving B matrix
     //! \param NSave          Optional pointer for saving norm vector
+    //!
+    //! ASave and BSave are for refits at other alphas (see refit_alpha) and
+    //! may only be given for a fit without TI and RI noise.  With n =
+    //! last_nsolutes(), the columns left after the column cutoffs (fitted to
+    //! zero or not), A is column-major.  With padAB it is (ntotal + n) x n:
+    //! each column holds the ntotal data rows, then n regularization rows with
+    //! alpha on the diagonal;  B holds the ntotal data values and at least n
+    //! zeros.  Without padAB, A is ntotal x n and B has ntotal values.
     //!
     //! With debug text "SimFloatNNLS=on" (see float_nnls) A, B and the
     //! concentrations are floats and the NNLS is the float one;  sim_data,
