@@ -1,6 +1,7 @@
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us3_test_io.h"
+#include "us_astfem_math.h"
 #include "us_settings.h"
 #include "us_simparms.h"
 #include <QDir>
@@ -622,4 +623,224 @@ TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_MultiSpeedRun )
    EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 3200, 7000 ) ) );
    EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 99, 7900 ) ) );
    EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 8001 ) ) );
+}
+
+namespace
+{
+double omegaSquared( double rpm )
+{
+   const double omega = rpm * M_PI / 30.0;
+   return omega * omega;
+}
+
+struct SimStep
+{
+      int          rpm;
+      int          seconds;
+      bool         ramp;
+      QVector<int> scans;       // Seconds since the start of the run
+      int          accel = 250; // rpm/s
+};
+
+// Write the steps' time state, read it back and rebuild the speed steps from it
+void rebuildFromTimeState( const QVector<SimStep>& steps, const QString& path, US_SimulationParameters& params )
+{
+   US_DataIO::RawData data;
+   params.sim = true;
+   params.speed_step.clear();
+   for ( const SimStep& step : steps )
+   {
+      US_SimulationParameters::SpeedProfile profile;
+      profile.duration_hours    = 0;
+      profile.duration_minutes  = step.seconds / 60.0;
+      profile.rotorspeed        = step.rpm;
+      profile.set_speed         = step.rpm;
+      profile.acceleration      = step.accel;
+      profile.acceleration_flag = step.ramp;
+      params.speed_step << profile;
+      for ( int seconds : step.scans )
+      {
+         US_DataIO::Scan scan;
+         scan.seconds     = seconds;
+         scan.temperature = 20.0;
+         data.scanData << scan;
+      }
+   }
+   ASSERT_GT( US_AstfemMath::writetimestate( path, params, data ), 0 );
+   ASSERT_EQ( steps.size(), params.simSpeedsFromTimeState( path ) );
+   ASSERT_EQ( steps.size(), params.speedstepsFromSSprof() );
+}
+
+// Omega2T is stored as F4
+void expectW2t( double expected, double actual )
+{
+   EXPECT_NEAR( expected, actual, expected * 1.0e-6 );
+}
+} // namespace
+
+TEST_F( US_SimulationParametersTest, TimeStateWithoutARampRebuildsAConstantStep )
+{
+   // A first scan at time zero is possible when nothing ramps
+   for ( int first : { 0, 300 } )
+   {
+      SCOPED_TRACE( first );
+      US_SimulationParameters params;
+      ASSERT_NO_FATAL_FAILURE( rebuildFromTimeState( { { 30000, 600, false, { first, 600 } } },
+                                                     tempDir->filePath( QString( "one%1.time_state.tmst" ).arg( first ) ),
+                                                     params ) );
+      const auto& step = params.speed_step[0];
+      EXPECT_FALSE( step.acceleration_flag );
+      EXPECT_EQ( 250, step.acceleration ); // Kept for the parameters dialog
+      EXPECT_EQ( first, step.time_first );
+      expectW2t( omegaSquared( 30000 ) * first, step.w2t_first );
+      EXPECT_EQ( 610, step.time_last ); // The last step extends to the end
+      expectW2t( omegaSquared( 30000 ) * 610, step.w2t_last );
+      EXPECT_EQ( 0, params.sim_speed_prof[0].time_e_accel );
+      EXPECT_EQ( first, params.sim_speed_prof[0].time_f_scan );
+   }
+}
+
+TEST_F( US_SimulationParametersTest, TimeStateSpeedJumpsRebuildSeparateSteps )
+{
+   US_SimulationParameters params;
+   ASSERT_NO_FATAL_FAILURE( rebuildFromTimeState( { { 30000, 600, false, { 300, 600 } }, { 50000, 900, false, { 900, 1500 } } },
+                                                  tempDir->filePath( "two.time_state.tmst" ),
+                                                  params ) );
+   const double w1 = omegaSquared( 30000 );
+   const double w2 = omegaSquared( 50000 );
+   for ( const auto& step : params.speed_step )
+   {
+      EXPECT_FALSE( step.acceleration_flag );
+      EXPECT_EQ( 250, step.acceleration );
+   }
+   const auto& one = params.speed_step[0];
+   const auto& two = params.speed_step[1];
+   EXPECT_EQ( 30000, one.rotorspeed );
+   EXPECT_EQ( 300, one.time_first );
+   EXPECT_EQ( 600, one.time_last );
+   expectW2t( w1 * 300, one.w2t_first );
+   expectW2t( w1 * 600, one.w2t_last );
+   EXPECT_EQ( 50000, two.rotorspeed );
+   EXPECT_EQ( 900, two.time_first );
+   EXPECT_EQ( 1510, two.time_last );
+   expectW2t( w1 * 600 + w2 * 300, two.w2t_first );
+   expectW2t( w1 * 600 + w2 * 910, two.w2t_last );
+
+   int time = 0;
+   for ( const auto& profile : params.sim_speed_prof )
+   {
+      ASSERT_EQ( profile.duration, profile.rpm_timestate.size() );
+      ASSERT_EQ( profile.duration, profile.w2t_timestate.size() );
+      for ( int ii = 0; ii < profile.duration; ii++, time++ )
+      {
+         const bool second = time > 600;
+         EXPECT_NEAR( second ? 50000 : 30000, profile.rpm_timestate[ii], 0.01 ) << time;
+         expectW2t( second ? w1 * 600 + w2 * ( time - 600 ) : w1 * time, profile.w2t_timestate[ii] );
+      }
+   }
+   EXPECT_EQ( 1510, time );
+}
+
+TEST_F( US_SimulationParametersTest, TimeStateRampsRebuildAsRampedSteps )
+{
+   const QVector<QVector<bool>> ramps = { { true }, { true, true }, { true, false }, { false, true } };
+   for ( int ii = 0; ii < ramps.size(); ii++ )
+   {
+      SCOPED_TRACE( ii );
+      QVector<SimStep> steps = { { 30000, 600, ramps[ii][0], { 300, 600 } } };
+      if ( ramps[ii].size() > 1 )
+      {
+         steps << SimStep{ 50000, 900, ramps[ii][1], { 900, 1500 } };
+      }
+      US_SimulationParameters params;
+      ASSERT_NO_FATAL_FAILURE(
+         rebuildFromTimeState( steps, tempDir->filePath( QString( "mix%1.time_state.tmst" ).arg( ii ) ), params ) );
+      for ( int jj = 0; jj < ramps[ii].size(); jj++ )
+      {
+         SCOPED_TRACE( jj );
+         EXPECT_EQ( ramps[ii][jj], params.speed_step[jj].acceleration_flag );
+         EXPECT_EQ( steps[jj].rpm, params.speed_step[jj].rotorspeed );
+         EXPECT_EQ( steps[jj].scans.first(), params.speed_step[jj].time_first );
+      }
+   }
+}
+
+TEST_F( US_SimulationParametersTest, TimeStateDecelerationRebuildsAPositiveRate )
+{
+   US_SimulationParameters params;
+   ASSERT_NO_FATAL_FAILURE(
+      rebuildFromTimeState( { { 50000, 600, true, { 300, 600 }, 400 }, { 30000, 900, true, { 900, 1500 }, 400 } },
+                            tempDir->filePath( "decel.time_state.tmst" ),
+                            params ) );
+   const auto& two = params.speed_step[1];
+   EXPECT_TRUE( two.acceleration_flag );
+   EXPECT_EQ( 400, two.acceleration );
+
+   // The rebuilt steps can be written and integrated again
+   US_DataIO::RawData data;
+   US_DataIO::Scan    scan;
+   scan.temperature = 20.0;
+   for ( int seconds : { 300, 900 } )
+   { // A ramped step needs a scan to be read back
+      scan.seconds = seconds;
+      data.scanData << scan;
+   }
+   const QString path = tempDir->filePath( "again.time_state.tmst" );
+   ASSERT_GT( US_AstfemMath::writetimestate( path, params, data ), 0 );
+
+   // 125 s up from rest, then a 50 s ramp down
+   const double w1       = omegaSquared( 50000 );
+   const double w2       = omegaSquared( 30000 );
+   const double at_600   = w1 * ( 600 - 2.0 * 125 / 3.0 );
+   const double expected = at_600 + ( w1 + std::sqrt( w1 * w2 ) + w2 ) / 3.0 * 50 + w2 * 250;
+   const double w2t      = US_AstfemMath::calc_omega2t( at_600, 50000, 600, 30000, two.acceleration, 900 );
+   EXPECT_NEAR( expected, w2t, expected * 1.0e-12 );
+
+   US_SimulationParameters again = params;
+   ASSERT_EQ( 2, again.simSpeedsFromTimeState( path ) );
+   // The file sums whole seconds
+   double file_w2t = 0.0;
+   for ( const auto& profile : again.sim_speed_prof )
+   {
+      const int index = 900 - profile.time_b_accel;
+      if ( index >= 0 && index < profile.w2t_timestate.size() )
+      {
+         file_w2t = profile.w2t_timestate[index];
+      }
+   }
+   EXPECT_NEAR( expected, file_w2t, expected * 2.0e-3 );
+}
+
+TEST_F( US_SimulationParametersTest, TimeStateSpeedJumpAfterAnUnscannedOrShortStepKeepsBothSteps )
+{
+   const QVector<SimStep> first_steps = { { 30000, 600, false, {} }, { 30000, 15, false, { 5, 10 } },
+                                          { 30000, 15, false, {} } };
+   for ( int ii = 0; ii < first_steps.size(); ii++ )
+   {
+      SCOPED_TRACE( ii );
+      const SimStep& first = first_steps[ii];
+      const int      end   = first.seconds;
+      US_SimulationParameters params;
+      ASSERT_NO_FATAL_FAILURE( rebuildFromTimeState( { first, { 50000, 600, false, { end + 300, end + 600 } } },
+                                                     tempDir->filePath( QString( "jump%1.time_state.tmst" ).arg( ii ) ),
+                                                     params ) );
+      const auto& one = params.speed_step[0];
+      const auto& two = params.speed_step[1];
+      EXPECT_EQ( 30000, one.rotorspeed );
+      EXPECT_EQ( 50000, two.rotorspeed );
+      EXPECT_FALSE( one.acceleration_flag );
+      EXPECT_FALSE( two.acceleration_flag );
+      EXPECT_NEAR( 30000.0, one.avg_speed, 0.01 );
+      EXPECT_NEAR( 50000.0, two.avg_speed, 0.01 );
+
+      // Without a scan of its own, a step takes its end as its scan times
+      const int time_first = first.scans.isEmpty() ? end : first.scans.first();
+      const int time_last  = first.scans.isEmpty() ? end : first.scans.last();
+      EXPECT_EQ( time_first, one.time_first );
+      EXPECT_EQ( time_last, one.time_last );
+      EXPECT_EQ( time_first, params.sim_speed_prof[0].time_f_scan );
+      EXPECT_EQ( time_last, params.sim_speed_prof[0].time_l_scan );
+      expectW2t( omegaSquared( 30000 ) * time_first, one.w2t_first );
+      expectW2t( omegaSquared( 30000 ) * end + omegaSquared( 50000 ) * 300, two.w2t_first );
+   }
 }
