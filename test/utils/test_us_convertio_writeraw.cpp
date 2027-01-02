@@ -337,20 +337,34 @@ TEST_F( WriteRawDataInjectionTest, StoresAChannelAfterBAsChannelOneAndKeepsItsCe
    EXPECT_EQ( db.argsFor["new_cell_experiment"].mid( 2 ), ( QStringList{ "1", "3", "1", "11" } ) );
 }
 
-TEST_F( WriteRawDataInjectionTest, ReportsATripleThatNamesNoChannelAndRollsTheRunBack )
+TEST_F( WriteRawDataInjectionTest, RejectsInvalidLastChannelBeforeReplacingAnExistingRun )
 {
    for ( const QString& description : QStringList{ "1 / Z / 280", "1 /  / 280", "1 / AB / 280", "1" } )
    {
       SCOPED_TRACE( description.toStdString() );
-      ScriptedDb                    store;
-      US_Experiment                 experiment = sampleExperiment();
-      QList<US_Convert::TripleInfo> triples    = sampleTriples();
-      triples[0].tripleDesc                    = description;
-
+      ScriptedDb    store;
+      US_Experiment experiment = sampleExperiment();
+      auto          triples    = twoChannelTriples();
+      ASSERT_TRUE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &store ).isEmpty() );
+      const auto saved = store.associations;
+      ASSERT_EQ( saved.size(), 2 );
+      store.called.clear();
+      store.blobs.clear();
+      store.rawDataChannels.clear();
+      triples                   = twoChannelTriples();
+      triples.last().tripleDesc = description;
       const QString error = US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &store );
       EXPECT_TRUE( error.contains( "does not name a channel" ) ) << error.toStdString();
-      EXPECT_TRUE( store.rawDataChannels.isEmpty() );
-      EXPECT_TRUE( store.called.contains( "delete_experiment" ) );
+      EXPECT_TRUE( store.called.isEmpty() );
+      EXPECT_TRUE( store.blobs.isEmpty() );
+      EXPECT_EQ( store.associations, saved );
+      triples.last().excluded = true;
+      EXPECT_TRUE( US_ConvertIO::validateChannels( triples ).isEmpty() );
+
+      triples = twoChannelTriples();
+      ASSERT_TRUE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &store ).isEmpty() );
+      EXPECT_EQ( store.associations, saved );
+      EXPECT_EQ( store.rawDataChannels, ( QStringList{ "1", "2" } ) );
    }
 }
 

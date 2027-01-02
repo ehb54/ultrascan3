@@ -312,6 +312,9 @@ class US_UTIL_EXTERN US_ConvertIO
       */
       static QString readDBExperiment( QString, QString, IUS_DB2*, QVector<SP_SPEEDPROFILE>&, const QString = QString( "" ) );
 
+      //! Return the first included triple's channel error, or an empty string if all are valid.
+      static QString               validateChannels( const QList<US_Convert::TripleInfo>& );
+
       /*! \brief Writes a new DB rawData record for each triple
 
           \param ExpData A reference to a structure provided by the calling

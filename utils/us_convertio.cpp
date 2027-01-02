@@ -534,6 +534,24 @@ int US_ConvertIO::readEditedDataFromDB( IUS_DB2*                        db,
    return IUS_DB2::OK;
 }
 
+static int tripleChannelNumber( const QString& description )
+{
+   const QString channel = description.section( " / ", 1, 1 );
+   return channel.size() == 1 ? US_Util::channel_letters().indexOf( channel.at( 0 ) ) : -1;
+}
+
+QString US_ConvertIO::validateChannels( const QList<US_Convert::TripleInfo>& triples )
+{
+   for ( const auto& triple : triples )
+   {
+      if ( !triple.excluded && tripleChannelNumber( triple.tripleDesc ) < 0 )
+      {
+         return QObject::tr( noChannelMessage ).arg( triple.tripleDesc );
+      }
+   }
+   return {};
+}
+
 QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
                                         QList<US_Convert::TripleInfo>& triples,
                                         const QString&                 dir,
@@ -544,7 +562,13 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       return QObject::tr( IUS_DB2::notConnectedMessage ).arg( "writeRawDataToDB" );
    }
 
-   QString error  = QString( "" );
+   // A resave replaces existing data. Check the entire batch before the first delete.
+   QString error = validateChannels( triples );
+   if ( !error.isEmpty() )
+   {
+      return error;
+   }
+
    QString sInvID = QString::number( ExpData.invID );
 
    // Delete any pcsa_modelrecs records to avoid constraints problems
@@ -599,14 +623,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       // The channel is the one named in the triple's description (A is 1, B is 2).  Only those
       // two channel records exist on installed databases, so S (single channel) and any channel
       // after B are stored as channel 1, as they always were.
-      const QStringList parts      = triple->tripleDesc.split( " / " );
-      const QString     letters    = US_Util::channel_letters();
-      const int         channelNum = parts.size() > 1 && parts[1].size() == 1 ? letters.indexOf( parts[1].at( 0 ) ) : -1;
-      if ( channelNum < 0 )
-      {
-         error += QObject::tr( noChannelMessage ).arg( triple->tripleDesc );
-         continue;
-      }
+      const int channelNum = tripleChannelNumber( triple->tripleDesc );
       const int channelID = channelNum == 2 ? 2 : 1;
 
       // Convert uuid's to long form
@@ -719,7 +736,7 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
       }
 
       // Write cell table record
-      const QString& cell         = parts[0];
+      const QString cell         = triple->tripleDesc.section( " / ", 0, 0 );
       QString eccc         = cell + ":" + QString::number( channelNum )
                              + ":" + QString::number( triple->centerpiece );
       if ( !ecccs.contains( eccc ) )
