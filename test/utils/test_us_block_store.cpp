@@ -52,6 +52,41 @@ TEST( TestUSBlockStore, ReleasedBlocksAreUsedAgain )
    EXPECT_EQ( store->bytes(), held );
 }
 
+// All blocks of several chunks come back and serve again
+TEST( TestUSBlockStore, BlocksOfSeveralChunksAreAllUsedAgain )
+{
+   const auto                           store = US_BlockStore::create();
+   const qsizetype                      count = 400000; // 10 blocks a chunk
+   std::vector<std::shared_ptr<double>> blocks( 25 );
+   std::vector<const double*>           first;
+   std::vector<const double*>           again;
+
+   for ( auto& block : blocks )
+   {
+      block = store->doubles( count );
+      first.push_back( block.get() );
+   }
+   const size_t held = store->bytes();
+   blocks.assign( blocks.size(), nullptr );
+
+   for ( auto& block : blocks )
+   {
+      block = store->doubles( count );
+      again.push_back( block.get() );
+   }
+   EXPECT_EQ( store->bytes(), held );
+
+   std::sort( first.begin(), first.end() );
+   std::sort( again.begin(), again.end() );
+   EXPECT_EQ( again, first );
+
+   for ( size_t ii = 1; ii < again.size(); ii++ )
+   {
+      EXPECT_GE( reinterpret_cast<std::uintptr_t>( again[ii] ) - reinterpret_cast<std::uintptr_t>( again[ii - 1] ),
+                 count * sizeof( double ) );
+   }
+}
+
 // The store holds whole chunks for what is in use, also for large blocks
 TEST( TestUSBlockStore, HoldsNoMoreThanOnePartlyUsedChunk )
 {

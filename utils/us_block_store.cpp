@@ -52,6 +52,9 @@ std::shared_ptr<double> US_BlockStore::doubles( qsizetype count )
          {
             const size_t nblocks = std::max( CHUNK_BYTES / size, (size_t) 1 );
             const size_t nbytes  = round_up( nblocks * size, CHUNK_ALIGN );
+            // Room for every block to come back, so that release() need not
+            //  allocate.  Nothing has changed yet if this or the chunk fails
+            shelf.free.reserve( shelf.made + nblocks );
             chunks.reserve( chunks.size() + 1 );
             void* chunk = ::operator new( nbytes, std::align_val_t( CHUNK_ALIGN ) );
             chunks.push_back( chunk );
@@ -63,6 +66,7 @@ std::shared_ptr<double> US_BlockStore::doubles( qsizetype count )
             held += nbytes;
             shelf.next = static_cast<char*>( chunk );
             shelf.left = nblocks;
+            shelf.made += nblocks;
          }
 
          block = reinterpret_cast<double*>( shelf.next );
@@ -74,10 +78,11 @@ std::shared_ptr<double> US_BlockStore::doubles( qsizetype count )
    return std::shared_ptr<double>( block, [store = shared_from_this(), size]( double* ptr ) { store->release( ptr, size ); } );
 }
 
-void US_BlockStore::release( double* block, size_t size )
+// The shelf exists and has room:  a deleter must not throw
+void US_BlockStore::release( double* block, size_t size ) noexcept
 {
    QMutexLocker locker( &mutex );
-   shelves[size].free.push_back( block );
+   shelves.find( size )->second.free.push_back( block );
 }
 
 size_t US_BlockStore::bytes() const

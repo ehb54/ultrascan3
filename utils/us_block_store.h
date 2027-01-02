@@ -46,7 +46,7 @@ class US_UTIL_EXTERN US_BlockStore : public std::enable_shared_from_this<US_Bloc
    private:
       US_BlockStore() = default;
 
-      void release( double* block, size_t size );
+      void release( double* block, size_t size ) noexcept;
 
       // Blocks of one size
       struct Shelf
@@ -54,6 +54,7 @@ class US_UTIL_EXTERN US_BlockStore : public std::enable_shared_from_this<US_Bloc
             std::vector<double*> free;           // Released blocks
             char*                next = nullptr; // Unused rest of the newest chunk
             size_t               left = 0;       // Blocks in that rest
+            size_t               made = 0;       // Blocks of all its chunks
       };
 
       mutable QMutex          mutex;
