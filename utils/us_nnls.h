@@ -4,6 +4,8 @@
 #define US_NNLS_H
 
 #include <atomic>
+#include <memory>
+#include <vector>
 
 #include "us_extern.h"
 
@@ -49,11 +51,21 @@ class US_UTIL_EXTERN US_Nnls
          Neon    // AArch64 NEON 4-lane (no FMA)
       };
 
-      //! \brief Optional warm-start settings for solve() and solve_tikhonov().
+      //! \brief Work memory of solve(), to be kept from one solve to the next
+      //!        (of one thread at a time)
+      struct Workspace
+      {
+            std::vector<std::unique_ptr<double[]>> q_chunks; //!< Orthonormal columns, 4 in each chunk
+            int                                    rows = 0; //!< Rows of these columns
+      };
+
+      //! \brief Optional settings for solve() and solve_tikhonov():  a warm
+      //!        start, and work memory (which does not change the result).
       struct Options
       {
             const int* initial_active = nullptr; //!< Initial active column indices in [0, n)
             int        initial_nsetp  = 0;       //!< Count of indices in initial_active
+            Workspace* workspace      = nullptr; //!< Work memory to use and keep
       };
 
       /*! \brief Non-negative least-squares matrix solution (double).

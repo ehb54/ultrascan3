@@ -9,6 +9,7 @@
 #include "us_astfem_rsa.h"
 #include "us_dataIO.h"
 #include "us_model.h"
+#include "us_nnls.h"
 #include "us_noise.h"
 #include "us_settings.h"
 #include "us_sim_cache.h"
@@ -32,6 +33,37 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
  Q_OBJECT
 
   public:
+     //! \brief Work memory of the tasks of one fit, kept from one task for the
+     //!        next
+     //!
+     //! The fit matrix of a task is large (hundreds of MB for interference
+     //! data), and memory taken anew must be cleared by the system first.
+     //! No more sets of work memory exist than tasks have run at once.
+     class US_UTIL_EXTERN WorkMemory
+     {
+        public:
+           //! \brief Large work memory of one calc_residuals() at a time
+           struct Work
+           {
+                 QVector<double>    a;       //!< Fit matrix (values of the last task;  may be longer)
+                 QVector<float>     a_float; //!< Fit matrix in float precision
+                 US_Nnls::Workspace nnls;    //!< Work memory of the NNLS
+           };
+
+           WorkMemory()                                         = default;
+           WorkMemory( const WorkMemory& )                      = delete;
+           WorkMemory&           operator=( const WorkMemory& ) = delete;
+
+           //! \brief Work memory that no task uses now, or new
+           std::unique_ptr<Work> take();
+
+           //! \brief Give work memory back for the next task
+           void                  give( std::unique_ptr<Work> work );
+
+        private:
+           QMutex                             mutex;
+           std::vector<std::unique_ptr<Work>> idle;
+     };
 
     //! Class containing information for each data set input to calc_residuals()
     class US_UTIL_EXTERN DataSet
@@ -274,6 +306,14 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
        }
     }
 
+    //! \brief Use the work memory of a fit
+    //! \param share  Shared with the other tasks of the fit (or null, the
+    //!               default, for none);  it must outlive the calc_residuals calls
+    void set_work_memory( WorkMemory* share )
+    {
+       workmem = share;
+    }
+
   signals:
     //! \brief emit a signal that includes a progress step count
     void work_progress ( int );
@@ -299,6 +339,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     QDateTime          startCalc;     // Start calc time for elapsed time prints
 
     US_SimCache*       simcache; // Simulation cache (or 0)
+    WorkMemory*             workmem = nullptr; // Work memory of the fit (or null)
+    US_DataIO::RawData      sim_work;          // Simulation being computed
     bool                    simfloat; // Flag to round simulations to float precision
     bool                    nnlsfloat; // Flag to solve the NNLS in float precision
     QVector<int>            last_active_;       // Active column indices from last NNLS solve

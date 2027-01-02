@@ -2164,6 +2164,38 @@ TEST( USNnls, WarmStartMatchesColdStartAndHandlesBadSeeds )
    }
 }
 
+// Work memory kept between solves of different sizes does not change them
+TEST( USNnls, KeptWorkspaceGivesTheSameBits )
+{
+   std::mt19937                           rng( 99 );
+   std::uniform_real_distribution<double> dist( 0.0, 1.0 );
+   US_Nnls::Workspace                     workspace;
+   US_Nnls::Options                       opts;
+   opts.workspace = &workspace;
+
+   for ( const auto& [m, n] : std::vector<std::pair<int, int>>{ { 400, 30 }, { 400, 12 }, { 900, 40 }, { 300, 20 }, { 400, 30 } } )
+   {
+      std::vector<double> a( static_cast<size_t>( m ) * n );
+      std::vector<double> b( m );
+      std::generate( a.begin(), a.end(), [&]() { return dist( rng ); } );
+      std::generate( b.begin(), b.end(), [&]() { return dist( rng ); } );
+      std::vector<double> x( n );
+      std::vector<double> x_kept( n );
+      double              rnorm      = 0.0;
+      double              rnorm_kept = 0.0;
+
+      ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), x.data(), &rnorm ), 0 );
+      ASSERT_EQ(
+         US_Nnls::solve( a.data(), m, m, n, b.data(), x_kept.data(), &rnorm_kept, nullptr, nullptr, nullptr, 0, nullptr, opts ),
+         0 );
+      EXPECT_EQ( x, x_kept ) << m << " x " << n;
+      EXPECT_EQ( rnorm, rnorm_kept );
+      EXPECT_GT( std::count_if( x.begin(), x.end(), []( double value ) { return value > 0.0; } ), 4 );
+      EXPECT_EQ( workspace.rows, m );
+      EXPECT_FALSE( workspace.q_chunks.empty() );
+   }
+}
+
 TEST( USNnls, WarmStartReducesOuterIterationsOnPerturbedB )
 {
    std::mt19937                           rng( 1337 );

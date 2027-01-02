@@ -129,6 +129,9 @@ DbgLv(1) << "2P(2dsaProc): start_fit()";
    //  (debug text "SimCache=off" disables it, "SimCacheMB=N" sets its cap)
    simcache.reset( US_SimCache::create_default() );
 
+   // Work memory that tasks leave for the next ones
+   workmem = std::make_shared<US_SolveSim::WorkMemory>();
+
    DbgLv( 1 ) << "2P:SF: sll sul nss" << slolim << suplim << nssteps << " kll kul nks" << klolim << kuplim << nksteps
               << " ngref nthr noif" << ngrefine << nthreads << noisflag;
 
@@ -434,6 +437,7 @@ DbgLv(1) << "  STOPTHR:  thread deleted";
    ntisols   = 0;
    ntcsols   = 0;
    simcache.reset();
+   workmem.reset();
 
    emit message_update( pmessage_head() +
    tr( "All computations have been aborted." ), false );
@@ -485,6 +489,7 @@ DbgLv(1) << "2P:FC:  abort" << abort;
    wtask.state             = READY;
    wtask.dsets    = dsets;
    wtask.simcache          = simcache; // (not submitted by submit_job)
+   wtask.workmem           = workmem;
    wtask.csolutes.clear();
    wtask.ti_noise.clear();
    wtask.ri_noise.clear();
@@ -1038,6 +1043,7 @@ DbgLv(1) << "MENISC: k_iter mm_iter mtiter mmtype" << k_iter << mm_iter << mtite
    s_meniscus         = QString::number( edata->meniscus );
    s_bottom           = QString::number( edata->bottom );
    simcache.reset(); // free the simulation cache
+   workmem.reset();  //  and the work memory
 
    emit process_complete( 9 );     // signal that all processing is complete
 }
@@ -1104,6 +1110,7 @@ void US_2dsaProcess::submit_job( WorkPacket2D& wtask, int thrx )
 {
    wtask.thrn         = thrx + 1;
    wtask.simcache     = simcache;
+   wtask.workmem      = workmem;
 
    WorkerThread2D* wthr = new WorkerThread2D( this );
    wthreads[ thrx ]   = wthr;

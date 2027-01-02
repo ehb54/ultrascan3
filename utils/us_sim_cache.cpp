@@ -76,7 +76,19 @@ US_SimCache* US_SimCache::create_default()
 {
    qint64 cap = default_max_bytes();
 
-   return ( cap > 0 ) ? new US_SimCache( cap, float_sims() ) : nullptr;
+   if ( cap <= 0 )
+   {
+      return nullptr;
+   }
+
+   auto* cache = new US_SimCache( cap, float_sims() );
+
+   if ( !cache->floats )
+   { // (Float mode has blocks of its own, see alloc_floats)
+      cache->blocks = US_BlockStore::create();
+   }
+
+   return cache;
 }
 
 // Flag from debug text that simulations are rounded to float precision
@@ -494,12 +506,39 @@ static std::shared_ptr<float> alloc_floats( qsizetype count )
    return std::shared_ptr<float>( new float[qMax( count, (qsizetype) 1 )], std::default_delete<float[]>() );
 }
 
-// A simulation in float form (readings rounded) or double form (shared)
-US_SimCache::Sim US_SimCache::Sim::from_raw( const US_DataIO::RawData& simdat, bool floats )
+// A simulation in float form (readings rounded) or double form (shared, or
+//  with its readings in a block of the store)
+US_SimCache::Sim US_SimCache::Sim::from_raw( const US_DataIO::RawData&             simdat,
+                                             bool                                  floats,
+                                             const std::shared_ptr<US_BlockStore>& store )
 {
    Sim sim;
    sim.simdat = simdat; // Shared
    sim.floats = floats;
+
+   if ( !floats && store )
+   { // Readings of all scans in one block, the scans without them
+      qsizetype nvals = 0;
+
+      for ( const US_DataIO::Scan& scan : simdat.scanData )
+      {
+         nvals += scan.rvalues.size();
+      }
+
+      std::shared_ptr<double> block = store->doubles( nvals );
+      sim.dvalues                   = block;
+      sim.ndoubles                  = nvals;
+      sim.offsets.reserve( simdat.scanData.size() );
+      qsizetype offs = 0;
+
+      for ( US_DataIO::Scan& scan : sim.simdat.scanData )
+      {
+         std::copy( scan.rvalues.cbegin(), scan.rvalues.cend(), block.get() + offs );
+         sim.offsets << offs;
+         offs += scan.rvalues.size();
+         scan.rvalues = QVector<double>();
+      }
+   }
 
    if ( floats )
    { // Readings of all scans as floats, the scans without them
@@ -536,10 +575,22 @@ US_SimCache::Sim US_SimCache::Sim::from_raw( const US_DataIO::RawData& simdat, b
    return sim;
 }
 
-// The simulation (in float form, its readings from the floats)
+// The simulation (with its readings from their block, if in one)
 void US_SimCache::Sim::to_raw( US_DataIO::RawData& raw ) const
 {
    raw = simdat; // Shared
+
+   if ( dvalues )
+   {
+      for ( int ss = 0; ss < raw.scanData.size(); ss++ )
+      {
+         const double* dv         = dvalues.get() + offsets.at( ss );
+         const double* dend       = dvalues.get() + ( ( ss + 1 < offsets.size() ) ? offsets.at( ss + 1 ) : ndoubles );
+         raw.scanData[ss].rvalues = QVector<double>( dv, dend );
+      }
+
+      return;
+   }
 
    if ( !floats )
    {
@@ -565,13 +616,20 @@ void US_SimCache::Sim::to_raw( US_DataIO::RawData& raw ) const
 // This simulation in float form
 US_SimCache::Sim US_SimCache::Sim::to_float() const
 {
-   return floats ? *this : from_raw( simdat, true );
+   if ( floats )
+   {
+      return *this;
+   }
+
+   US_DataIO::RawData raw;
+   to_raw( raw );
+   return from_raw( raw, true );
 }
 
 // Approximate bytes the simulation takes in the cache
 qint64 US_SimCache::Sim::bytes() const
 {
-   return cache_bytes( simdat, nfloats );
+   return cache_bytes( simdat, nfloats ) + ndoubles * (qint64) sizeof( double );
 }
 
 // Serialize a simulation:  every field of the data and its scans
@@ -717,7 +775,9 @@ QByteArray        US_SimCache::Sim::pack_bytes() const
 {
    if ( !floats )
    {
-      return US_SimCache::pack( simdat );
+      US_DataIO::RawData raw;
+      to_raw( raw );
+      return US_SimCache::pack( raw );
    }
 
    const QByteArray scans = US_SimCache::pack( simdat );
@@ -823,11 +883,11 @@ bool US_SimCache::store( const QByteArray& key, const US_DataIO::RawData& simdat
 }
 
 // Get a simulation as the cache keeps it:  in float mode from this class's
-//  storage (shared, in float form);  otherwise through fetch() (which a
-//  subclass may override), in double form
+//  storage (shared, in float form), and with a block store, too (shared);
+//  otherwise through fetch() (which a subclass may override), in double form
 bool US_SimCache::fetch_sim( const QByteArray& key, Sim& sim )
 {
-   if ( floats )
+   if ( floats || blocks )
    {
       return fetch_stored( key, sim );
    }
@@ -844,11 +904,11 @@ bool US_SimCache::fetch_sim( const QByteArray& key, Sim& sim )
 }
 
 // Store a simulation as the cache keeps it:  in float mode in this class's
-//  storage (in float form, shared if it is);  otherwise through store()
-//  (which a subclass may override)
+//  storage (in float form, shared if it is), and with a block store, too
+//  (shared);  otherwise through store() (which a subclass may override)
 bool US_SimCache::store_sim( const QByteArray& key, const Sim& sim, bool survivor )
 {
-   if ( floats )
+   if ( floats || blocks )
    {
       return store_stored( key, sim, survivor );
    }

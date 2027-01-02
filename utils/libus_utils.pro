@@ -31,6 +31,7 @@ HEADERS      = us_ana_profile.h   \
                us_model_simulation.h \
                us_report_text.h \
                us_buffer.h        \
+               us_block_store.h   \
                us_cfa_data.h      \
                us_constants.h     \
                us_convert.h       \
@@ -112,6 +113,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_model_simulation.cpp \
                us_report_text.cpp \
                us_buffer.cpp        \
+               us_block_store.cpp   \
                us_cfa_data.cpp      \
                us_constants.cpp     \
                us_convert.cpp       \

@@ -2352,9 +2352,10 @@ void US_AstfemMath::initSimData( US_DataIO::RawData& simdata,
    double rvalue         = concval1;  // 1st scan constant concentration value
 
    for ( int ii = 0; ii < nscan; ii++ )
-   {  // Loop to copy scans
+   { // Loop to copy scans (into scans of simdata that may be there, whose
+      //  storage is used again)
       US_DataIO::Scan* escan = &editdata.scanData[ ii ];
-      US_DataIO::Scan  sscan;
+      US_DataIO::Scan& sscan = simdata.scanData[ii];
 
       sscan.temperature      = escan->temperature;
       sscan.rpm              = escan->rpm;
@@ -2367,8 +2368,7 @@ void US_AstfemMath::initSimData( US_DataIO::RawData& simdata,
       sscan.nz_stddev        = false; // a simulation has no standard deviations
 
       sscan.rvalues.fill( rvalue, nconc );
-
-      simdata.scanData[ ii ] = sscan;
+      sscan.stddevs.clear();
 
       // Set values to zero for 2nd and subsequent scans
       rvalue                 = 0.0;

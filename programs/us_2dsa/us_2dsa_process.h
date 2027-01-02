@@ -237,6 +237,7 @@ private:
       bool       abort;        // flag used with stop_fit clicked
 
       std::shared_ptr<US_SimCache>  simcache;     // simulation cache of the fit
+      std::shared_ptr<US_SolveSim::WorkMemory> workmem;      // work memory of the fit
       bool       fnoionly;     // flag to use noise flag on final call only
       bool       ff_none;      // fit flag: no fits
       bool       ff_omeni;     // fit flag: only fit-meniscus

@@ -522,6 +522,68 @@ TEST_F( TestUSSimCache, FloatModeSharesSimsWithoutCopies )
    }
 }
 
+TEST_F( TestUSSimCache, BlockFormHoldsTheSameSimulation )
+{
+   // Double form with the readings in a block of a store:  the same readings,
+   //  bytes and packed form as the one that shares them
+   const auto               store  = US_BlockStore::create();
+   const US_DataIO::RawData simdat = makeSim( 0.7 );
+   const US_SimCache::Sim   shared = US_SimCache::Sim::from_raw( simdat, false );
+   const US_SimCache::Sim   block  = US_SimCache::Sim::from_raw( simdat, false, store );
+   EXPECT_GT( store->bytes(), 0u );
+   EXPECT_FALSE( block.is_float() );
+   ASSERT_EQ( block.scanCount(), shared.scanCount() );
+   ASSERT_EQ( block.pointCount(), shared.pointCount() );
+
+   for ( int ss = 0; ss < block.scanCount(); ss++ )
+   {
+      EXPECT_NE( block.dscan( ss ), simdat.scanData[ss].rvalues.constData() );
+      for ( int rr = 0; rr < block.pointCount(); rr++ )
+      {
+         EXPECT_EQ( block.value( ss, rr ), shared.value( ss, rr ) );
+         EXPECT_EQ( block.dscan( ss )[rr], shared.dscan( ss )[rr] );
+      }
+   }
+
+   US_DataIO::RawData back;
+   US_DataIO::RawData expected;
+   block.to_raw( back );
+   EXPECT_TRUE( sameValues( back, simdat ) );
+   EXPECT_EQ( back.scanData[2].seconds, simdat.scanData[2].seconds );
+   block.to_float().to_raw( back );
+   shared.to_float().to_raw( expected );
+   EXPECT_TRUE( sameValues( back, expected ) );
+   EXPECT_EQ( block.bytes(), shared.bytes() );
+   EXPECT_EQ( block.pack_bytes(), shared.pack_bytes() );
+}
+
+TEST_F( TestUSSimCache, DefaultCacheKeepsReadingsInBlocks )
+{
+   // Simulations stay readable after the cache that made their store is gone
+   US_Settings::set_debug_text( QStringList() );
+   std::unique_ptr<US_SimCache> cache( US_SimCache::create_default() );
+   ASSERT_NE( cache, nullptr );
+   ASSERT_NE( cache->block_store(), nullptr );
+   EXPECT_TRUE( cache->store_sim( key( 0 ), US_SimCache::Sim::from_raw( makeSim( 0.5 ), false, cache->block_store() ), false ) );
+
+   US_DataIO::RawData fetched;
+   ASSERT_TRUE( cache->fetch( key( 0 ), fetched ) );
+   EXPECT_TRUE( sameValues( fetched, makeSim( 0.5 ) ) );
+
+   US_SimCache::Sim sim;
+   ASSERT_TRUE( cache->fetch_sim( key( 0 ), sim ) );
+   cache.reset();
+   sim.to_raw( fetched );
+   EXPECT_TRUE( sameValues( fetched, makeSim( 0.5 ) ) );
+
+   // Float mode and caches made otherwise have no store
+   US_Settings::set_debug_text( { "SimFloat=on" } );
+   cache.reset( US_SimCache::create_default() );
+   ASSERT_NE( cache, nullptr );
+   EXPECT_EQ( cache->block_store(), nullptr );
+   EXPECT_EQ( US_SimCache( 10 * sbytes ).block_store(), nullptr );
+}
+
 TEST_F( TestUSSimCache, DoubleModeSimsAreDoubleForm )
 {
    // Without float mode, fetch_sim gives the stored simulation (double

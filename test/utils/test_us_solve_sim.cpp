@@ -17,6 +17,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <random>
 #include <thread>
 
@@ -728,9 +730,35 @@ class TestUSSolveSimCalcResiduals : public QtTestBase
          sim.noisflag                = noisflag;
          sim.alpha                   = alpha;
          sim.maxrss                  = 0;
-         US_SolveSim solvesim( dsets, 1, false );
+         US_SolveSim::Simulation kept = sim;
+         US_SolveSim             solvesim( dsets, 1, false );
          solvesim.calc_residuals( 0, 1, sim );
+
+         // The same in kept work memory, with NaNs wherever the fit does not
+         //  set a value (bytes, as a failed fit gives NaNs)
+         US_SolveSim::WorkMemory memory;
+         auto                    work = std::make_unique<US_SolveSim::WorkMemory::Work>();
+         work->a.fill( std::numeric_limits<double>::quiet_NaN(), 300000 );
+         work->a_float.fill( std::numeric_limits<float>::quiet_NaN(), 300000 );
+         memory.give( std::move( work ) );
+         solvesim.set_work_memory( &memory );
+         solvesim.calc_residuals( 0, 1, kept );
+         EXPECT_EQ( kept.solutes.size(), sim.solutes.size() );
+         EXPECT_TRUE( sameBytes( kept.ti_noise, sim.ti_noise ) );
+         EXPECT_TRUE( sameBytes( kept.ri_noise, sim.ri_noise ) );
+         EXPECT_TRUE( sameBytes( kept.variances, sim.variances ) );
+         for ( int cc = 0; cc < qMin( kept.solutes.size(), sim.solutes.size() ); cc++ )
+         {
+            EXPECT_EQ( std::memcmp( &kept.solutes[cc].c, &sim.solutes[cc].c, sizeof( double ) ), 0 );
+         }
          return sim;
+      }
+
+      // Bitwise equality
+      static bool sameBytes( const QVector<double>& avals, const QVector<double>& bvals )
+      {
+         return avals.size() == bvals.size() &&
+                ( avals.isEmpty() || std::memcmp( avals.constData(), bvals.constData(), avals.size() * sizeof( double ) ) == 0 );
       }
 
       // Maximum deviation of fitted TI + RI noise from the true noise at any
@@ -1548,8 +1576,29 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
          sim.alpha    = alpha;
          US_SolveSim solvesim( wkdsets, 1, false );
          solvesim.set_sim_cache( cache );
+         solvesim.set_work_memory( workmem );
          solvesim.calc_residuals( 0, 1, sim );
          return sim;
+      }
+
+      // Expect the outputs with kept work memory to equal those given,
+      //  bitwise.  The memory holds NaNs at first, which would spread to the
+      //  outputs if a task used a value it did not set.
+      void expectSameFitInKeptMemory( const QVector<double>& expected, US_SimCache* cache, bool threads )
+      {
+         US_SolveSim::WorkMemory memory;
+         for ( int ii = 0; ii < NSUBGRIDS; ii++ )
+         {
+            auto work = std::make_unique<US_SolveSim::WorkMemory::Work>();
+            work->a.fill( std::numeric_limits<double>::quiet_NaN(), 100 * ( NTOTAL + 100 ) );
+            work->a_float.fill( std::numeric_limits<float>::quiet_NaN(), 100 * ( NTOTAL + 100 ) );
+            memory.give( std::move( work ) );
+         }
+
+         workmem                    = &memory;
+         const QVector<double> kept = fit2dsa( cache, threads );
+         workmem                    = nullptr;
+         EXPECT_EQ( firstDifference( kept, expected ), -1 ) << "in kept memory;  sizes " << kept.size() << " " << expected.size();
       }
 
       // A 2DSA-like fit:  the subgrids (in threads, if asked), a merge of
@@ -1627,6 +1676,9 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
          EXPECT_GT( lastStats.hits, 0 );
          EXPECT_GT( lastStats.survivors, 0 );
          EXPECT_LE( lastStats.bytes, lastStats.max_bytes );
+
+         expectSameFitInKeptMemory( expected, nullptr, threads );
+         expectSameFitInKeptMemory( expected, cache.get(), threads );
       }
 
       // Approximate cache bytes of one simulation of the data set
@@ -1642,6 +1694,7 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
       int                         noisflag = 0;
       double                      alpha    = 0.0;
       US_SimCache::Stats          lastStats{};
+      US_SolveSim::WorkMemory*    workmem = nullptr;
 };
 
 TEST_F( TestUSSolveSimCache, FitIsUnchangedByCache )
@@ -1664,6 +1717,23 @@ TEST_F( TestUSSolveSimCache, FitIsUnchangedByCacheInThreads )
 {
    noisflag = 3;
    expectSameFit( 1024LL * 1024 * 1024, true );
+}
+
+TEST_F( TestUSSolveSimCache, FitIsUnchangedByDefaultCache )
+{
+   // The cache of a program's fit, which keeps the readings in blocks
+   const QStringList saved = US_Settings::debug_text_user();
+   US_Settings::set_debug_text( QStringList() );
+   noisflag                                    = 3;
+   const QVector<double>              expected = fit2dsa( nullptr, false );
+   const std::unique_ptr<US_SimCache> cache( US_SimCache::create_default() );
+   ASSERT_NE( cache, nullptr );
+   ASSERT_NE( cache->block_store(), nullptr );
+   const QVector<double> cached = fit2dsa( cache.get(), true );
+   EXPECT_EQ( firstDifference( cached, expected ), -1 );
+   EXPECT_GT( cache->stats().hits, 0 );
+   expectSameFitInKeptMemory( expected, cache.get(), true );
+   US_Settings::set_debug_text( saved );
 }
 
 TEST_F( TestUSSolveSimCache, FloatFitIsUnchangedByFloatCache )
