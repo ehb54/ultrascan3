@@ -2156,7 +2156,14 @@ DbgLv(1) << "C_ni:  IS_ZERO !!  1st step time" << last_time << "rpm_stop" << rpm
       if  ( show_movie )
       {
          qApp->processEvents();
-         if ( stopFlag ) break;
+         if ( stopFlag )
+         { // Keep the scans up to this step only, and report its time
+            simdata.scan.resize( jt + scan0 + 1 );
+            simscan      = simdata.scan.last();
+            last_time    = simscan.time;
+            w2t_integral = simscan.omega_s_t;
+            break;
+         }
          //emit new_scan( &x, C0 );
          //emit new_time( simscan.time );
          //qApp->processEvents();
