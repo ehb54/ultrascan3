@@ -8881,7 +8881,13 @@ DbgLv(1) << "Unable to remove file" << rmvfiles[ ii ];
 // Save to Database
 bool US_ConvertGui::saveUS3DB( void )
 {
- 
+   const QString channelError = US_ConvertIO::validateChannels( out_tripinfo );
+   if ( !channelError.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Problem saving experiment" ), channelError );
+      return false;
+   }
+
    // Verify connectivity
    auto db = US_DBProvider::open();
 

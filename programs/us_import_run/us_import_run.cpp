@@ -414,6 +414,12 @@ bool prepareRun( const QString& run_dir, const QString& wanted_run, const QStrin
       return false;
    }
 
+   error = US_ConvertIO::validateChannels( run.disk.triples );
+   if ( !error.isEmpty() )
+   {
+      return false;
+   }
+
    const QString run_id = run.disk.runID;
 
    const QString tmst = QDir( run.disk.directory ).filePath( run_id + ".time_state.tmst" );

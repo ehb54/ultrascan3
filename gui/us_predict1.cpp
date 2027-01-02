@@ -646,7 +646,7 @@ void US_Predict1::debug( void )
 
 void US_Predict1::get_solution( void )
 {
-   US_SolutionGui* dialog = new US_SolutionGui( 1, 1, true );
+   US_SolutionGui* dialog = new US_SolutionGui( 0, 1, true );
    connect( dialog, &US_SolutionGui::updateSolutionGuiSelection,
                     this, &US_Predict1::update_solution );
    dialog->setWindowTitle( tr( "Solutions" ) );

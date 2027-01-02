@@ -383,12 +383,12 @@ class US_GUI_EXTERN US_SolutionGui : public US_WidgetsDialog
           \param auto_save A boolean value indicating whether the caller
                          wants an automatic save at Accept.
       */
-      US_SolutionGui( int  = 1,
-                      int  = 1,
-                      bool = false,
-                      int  = US_Disk_DB_Controls::Default,
+      US_SolutionGui( int               = 0,
+                      int               = 1,
+                      bool              = false,
+                      int               = US_Disk_DB_Controls::Default,
                       const US_Solution = US_Solution(),
-                      bool = true );
+                      bool              = true );
 
       //! A null destructor. 
       ~US_SolutionGui() {};
