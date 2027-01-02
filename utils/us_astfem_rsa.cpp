@@ -341,9 +341,8 @@ DbgLv(1) << "RSA:calc: SSS:     cdsx" << cdsx;
             int time_last     = ipp->time_l_scan;
             int time_eacc     = ipp->time_e_accel;
             // A step ends one second before the next one begins
-            int time_estep    = ( ipp->time_e_step > time_eacc ) ? ipp->time_e_step
-                                                                 : ( ipp->time_b_accel + duration );
-            const bool has_accel = ( ipp->time_e_accel > ipp->time_b_accel );
+            int        time_estep    = ( ipp->time_e_step > time_eacc ) ? ipp->time_e_step : ( ipp->time_b_accel + duration );
+            const bool has_accel     = ( ipp->time_e_accel > ipp->time_b_accel );
             // Compute values needed by SpeedProfile
             int delay         = time_first - ipp->time_b_accel;
             double dur_mins   = (double)duration / 60.0;
@@ -354,12 +353,8 @@ DbgLv(1) << "RSA:calc: SSS:     cdsx" << cdsx;
             dly_mins          = dly_mins - (double)dly_hrs * 60.0;
             double delta_w    = w2t_estep - w2t_eacc;
             double delta_t    = (double)( time_estep - time_eacc );
-            double w2t_first  = ( delta_t > 0.0 )
-                                ? w2t_eacc + ( time_first - time_eacc ) * delta_w / delta_t
-                                : w2t_eacc;
-            double w2t_last   = ( delta_t > 0.0 )
-                                ? w2t_eacc + ( time_last  - time_eacc ) * delta_w / delta_t
-                                : w2t_eacc;
+            double w2t_first         = ( delta_t > 0.0 ) ? w2t_eacc + ( time_first - time_eacc ) * delta_w / delta_t : w2t_eacc;
+            double w2t_last          = ( delta_t > 0.0 ) ? w2t_eacc + ( time_last - time_eacc ) * delta_w / delta_t : w2t_eacc;
 
             // Set the values of the SpeedProfile
             opp->duration_minutes  = dur_mins;
@@ -377,7 +372,7 @@ DbgLv(1) << "RSA:calc: SSS:     cdsx" << cdsx;
             opp->acceleration      = has_accel ? qAbs( accel ) : ( sp0.acceleration > 0 ? sp0.acceleration : 400 );
             opp->set_speed         = (int)qRound( (double)rspeed * 0.01 ) * 100;
             opp->acceleration_flag = has_accel;
-DbgLv(1) << "RSA:calc: SSS:    tf tl wf wl" << time_first << time_last << w2t_first << w2t_last;
+            DbgLv( 1 ) << "RSA:calc: SSS:    tf tl wf wl" << time_first << time_last << w2t_first << w2t_last;
          }
       }
 
@@ -914,8 +909,8 @@ QDateTime clcSt5 = QDateTime::currentDateTime();
       double step_speed;
       US_SimulationParameters::SpeedProfile* sp;
       // Each group starts at time zero; drop any earlier group's integral
-      omeg0 = 0.0;
-      omeg2 = 0.0;
+      omeg0                       = 0.0;
+      omeg2                       = 0.0;
       US_AstfemMath::MfemData* ed = &af_data;
       set_sim_flag( exp_data );
 
@@ -1036,7 +1031,7 @@ DbgLv(1) << "RSA:emit ctime: accel:current_time" << current_time << "step" << st
             if ( stopFlag ) return 1;
          }  // End of for acceleration
          else
-         {  // No acceleration
+         { // No acceleration
             current_time = time0;
             current_om2t = omeg0;
             accel_time   = 0.0;

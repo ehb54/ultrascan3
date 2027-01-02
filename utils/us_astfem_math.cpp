@@ -136,8 +136,8 @@ int US_AstfemMath::writetimestate( const QString&           tmst_fpath,
       }
       for ( int step = 1; step < nspeed; step++ )
       {
-         const auto& cur  = simparams.speed_step[ step ];
-         const auto& prev = simparams.speed_step[ step - 1 ];
+         const auto& cur  = simparams.speed_step[step];
+         const auto& prev = simparams.speed_step[step - 1];
          const bool  ramp = cur.acceleration_flag && cur.rotorspeed != prev.rotorspeed;
          if ( cur.rotorspeed <= 0 || ( ramp && cur.acceleration <= 0 ) )
          {
@@ -227,12 +227,14 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
          d1           = 0;
          if ( instant )
          {
-            t_acc        = 0;
-            rate         = 0.0;
-            rpm          = speed;
+            t_acc = 0;
+            rate  = 0.0;
+            rpm   = speed;
          }
          else
-            rpm         -= rate;
+         {
+            rpm -= rate;
+         }
       }
       else
       {
@@ -244,25 +246,25 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
 
          if ( instant )
          {
-            t_acc       = 0;
-            rate        = 0.0;
-            rpm         = speed;
+            t_acc = 0;
+            rate  = 0.0;
+            rpm   = speed;
          }
          else if ( simparams.sim == false )
+         {
             // Use calculated rate when user doesn't know it
-            t_acc       = ( int)qRound( double( qAbs( speed - prvs_speed ) )
-                                        / rate );
+            t_acc = (int) qRound( double( qAbs( speed - prvs_speed ) ) / rate );
+         }
          else
             // When user knows acceleration rate (not needed at an unchanged speed)
-            t_acc       = ( speed == prvs_speed )
-                             ? 0
-                             : ( int)qRound( double( qAbs( speed - prvs_speed  ) )
-                                             / sp->acceleration );
+            t_acc = ( speed == prvs_speed ) ? 0 : (int) qRound( double( qAbs( speed - prvs_speed ) ) / sp->acceleration );
 
          // Without a ramp the rate is unused here; keeping it lets a later
          // measured step still derive its ramp duration from it
          if ( t_acc > 0 )
-            rate        = (double)( speed - prvs_speed ) / (double)t_acc;
+         {
+            rate = (double) ( speed - prvs_speed ) / (double) t_acc;
+         }
       }
 
       duration   += ( sp->duration_hours * 3600.0 )
@@ -284,7 +286,9 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
          // Omega2T integrates from time zero, so the first record adds nothing
          double om1t = rpm * M_PI / 30.0;
          if ( ii > 0 )
-            omega2t    += sq( om1t );
+         {
+            omega2t += sq( om1t );
+         }
 
          itime       = ii;
          int scanx   = scantimes.indexOf( itime );
@@ -500,9 +504,14 @@ QStringList US_AstfemMath::check_acceleration(
    return results;
 }
 
-double US_AstfemMath::calc_omega2t(
-   double start_omega2t, double start_speed, double start_time, double target_speed, double accel_rate, double t,
-   bool accelerate ) {
+double US_AstfemMath::calc_omega2t( double start_omega2t,
+                                    double start_speed,
+                                    double start_time,
+                                    double target_speed,
+                                    double accel_rate,
+                                    double t,
+                                    bool   accelerate )
+{
    // if t is equal to start_time return the start omega2t
    if ( qFuzzyCompare(start_time, t) ) {
       return start_omega2t;
@@ -515,10 +524,12 @@ double US_AstfemMath::calc_omega2t(
    const double relative_time = t - start_time; // relative time in the speed step [s]
 
    // Without a ramp the whole step runs at the target speed
-   if ( !accelerate || qFuzzyCompare( target_speed, start_speed ) ) {
+   if ( !accelerate || qFuzzyCompare( target_speed, start_speed ) )
+   {
       return start_omega2t + sq( target_speed * RPM2RadPS ) * relative_time;
    }
-   if ( accel_rate <= 0.0 ) {
+   if ( accel_rate <= 0.0 )
+   {
       return -1.0;
    }
    const double signed_rate    = ( target_speed >= start_speed ) ? accel_rate : -accel_rate;

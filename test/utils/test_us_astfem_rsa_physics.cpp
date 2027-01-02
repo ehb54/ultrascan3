@@ -387,16 +387,15 @@ TEST_F( TestUSAstfemRsaPhysics, MissingDeceleratingStepIsRebuiltWithAPositiveRat
 //  Optima export writes it, flickers between 45,000 and 45,100 in one step
 TEST_F( TestUSAstfemRsaPhysics, MeasuredSetSpeedFlickerStaysOneStep )
 {
-   const double rpm  = 45050.0;
-   const int    last = 3600;
-   QTemporaryDir dir; // Under the fixture's temporary directory
-   const QString path = dir.filePath( "flicker.time_state.tmst" );
+   const double    rpm  = 45050.0;
+   const int       last = 3600;
+   QTemporaryDir   dir; // Under the fixture's temporary directory
+   const QString   path = dir.filePath( "flicker.time_state.tmst" );
    QVector<double> w2t( last + 1 );
    {
       US_TimeState tstate;
       ASSERT_EQ( 0, tstate.open_write_data( path, 1.0, 0.0 ) );
-      for ( const char* key : { "Time I4", "RawSpeed F4", "SetSpeed I4", "Omega2T F4", "Temperature F4", "Step I2",
-                                   "Scan I2" } )
+      for ( const char* key : { "Time I4", "RawSpeed F4", "SetSpeed I4", "Omega2T F4", "Temperature F4", "Step I2", "Scan I2" } )
       {
          const QStringList parts = QString( key ).split( ' ' );
          tstate.set_key( parts[0], parts[1] );
@@ -495,17 +494,17 @@ TEST_F( TestUSAstfemRsaPhysics, UnrampedReactingGroupsEachStartAtTimeZero )
 {
    // Three groups, each starting from the initial concentrations of the first
    //  components; the free species is last
-   US_Model model = slowSpecies();
-   US_Model::SimulationComponent sc = model.components[0];
-   sc.signal_concentration          = 0.0;
-   sc.extinction                    = 1.0;
-   model.components                 = { sc, sc, sc, sc, sc, sc, sc, sc, sc, sc };
+   US_Model                      model      = slowSpecies();
+   US_Model::SimulationComponent sc         = model.components[0];
+   sc.signal_concentration                  = 0.0;
+   sc.extinction                            = 1.0;
+   model.components                         = { sc, sc, sc, sc, sc, sc, sc, sc, sc, sc };
    model.components[0].signal_concentration = 0.5;
    model.components[9].signal_concentration = 0.5;
    // US_Astfem_RSA builds groups {3,5,2}, {7,8,0} and {1,6} from these. Most
    //  orders of independent reactions yield fewer groups than they describe,
    //  and a two-component group needs a first component numbered 0 or 1.
-   const QVector<QVector<int>> reactions = { { 3, 5 }, { 7, 8 }, { 2, 3 }, { 0, 7 }, { 0, 8 }, { 1, 6 } };
+   const QVector<QVector<int>> reactions    = { { 3, 5 }, { 7, 8 }, { 2, 3 }, { 0, 7 }, { 0, 8 }, { 1, 6 } };
    for ( const QVector<int>& pair : reactions )
    {
       US_Model::Association association;

@@ -813,13 +813,12 @@ TEST_F( US_SimulationParametersTest, TimeStateDecelerationRebuildsAPositiveRate 
 
 TEST_F( US_SimulationParametersTest, TimeStateSpeedJumpAfterAnUnscannedOrShortStepKeepsBothSteps )
 {
-   const QVector<SimStep> first_steps = { { 30000, 600, false, {} }, { 30000, 15, false, { 5, 10 } },
-                                          { 30000, 15, false, {} } };
+   const QVector<SimStep> first_steps = { { 30000, 600, false, {} }, { 30000, 15, false, { 5, 10 } }, { 30000, 15, false, {} } };
    for ( int ii = 0; ii < first_steps.size(); ii++ )
    {
       SCOPED_TRACE( ii );
-      const SimStep& first = first_steps[ii];
-      const int      end   = first.seconds;
+      const SimStep&          first = first_steps[ii];
+      const int               end   = first.seconds;
       US_SimulationParameters params;
       ASSERT_NO_FATAL_FAILURE( rebuildFromTimeState( { first, { 50000, 600, false, { end + 300, end + 600 } } },
                                                      tempDir->filePath( QString( "jump%1.time_state.tmst" ).arg( ii ) ),

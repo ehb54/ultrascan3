@@ -1680,8 +1680,8 @@ DbgLv(1) << "Sim parms:ssProf: nrec" << nrec;
    ssp.w2t_b_accel  = 0.0;                 // Set some SimSpeedProf values
    ssp.rotorspeed   = 0.0;
    ssp.time_b_accel = 0;
-   int iscan        = tsobj->time_ivalue( "Scan" ); // On-scan flag/scan-number
-   bool have_scan   = false;               // Current step has a scan (may be at time 0)
+   int    iscan        = tsobj->time_ivalue( "Scan" ); // On-scan flag/scan-number
+   bool   have_scan    = false;                        // Current step has a scan (may be at time 0)
    double sum_speed = 0.0;                 // Initial raw speed sum
    double sum_accel = 0.0;                 // Initial accel sum
    double accel_c   = 0.0;                 // Current acceleration
@@ -1709,6 +1709,7 @@ DbgLv(1) << "Sim parms:ssProf: nrec" << nrec;
       iscan            = tsobj->time_ivalue( "Scan" );
    }
 
+   int stp_c        = tsobj->time_ivalue( "Step" ); // Current step number
    naintvs          = qMin( naintvs, 1 );  // Number accel zone intervals
    double tm_off    = tm_p;                // Time offset: last speed=0 time
    ssp.time_b_accel = 0.0;                 // Accel begin time
@@ -1717,8 +1718,6 @@ DbgLv(1) << "Sim parms:ssProf: initial tm_c" << tm_c << "naintvs" << naintvs
  << "tsx1" << tsx1 << "w2 rs ss" << w2_c << rs_c << ss_c;
 int tm_ci=tm_c;
 int tm_cep=tm_ci+150;
-
-   int stp_c        = tsobj->time_ivalue( "Step" );  // Current step number
 
    // Loop through all the remaining TimeState records
    for ( int tsx = tsx1; tsx < nrec; tsx++ )
@@ -1747,10 +1746,12 @@ int tm_cep=tm_ci+150;
       iscan            = tsobj->time_ivalue( "Scan" );
       accel_c          = rs_c - rs_p;      // Current acceleration
       int ss_c_ts      = ss_c;
-      const int stp_p  = stp_c;
-      stp_c            = tsobj->time_ivalue( "Step" );
-if (tm_c<tm_cep || (tsx+5)>nrec || in_accel)
- DbgLv(1) << "Sim parms:ssProf:   tm_c" << tm_c << "rs_c" << rs_c << "ss_c" << ss_c;
+      const int stp_p        = stp_c;
+      stp_c                  = tsobj->time_ivalue( "Step" );
+      if ( tm_c < tm_cep || ( tsx + 5 ) > nrec || in_accel )
+      {
+         DbgLv( 1 ) << "Sim parms:ssProf:   tm_c" << tm_c << "rs_c" << rs_c << "ss_c" << ss_c;
+      }
 
       if ( in_accel )
       {  // In acceleration, looking for its end
@@ -1784,15 +1785,17 @@ DbgLv(1) << "Sim parms:ssProf: accel-end ss_p ss_c" << ss_p << ss_c
                ssp.time_f_scan  = tm_p;
                ssp.time_l_scan  = tm_p;
                have_scan        = true;
-DbgLv(1) << "Sim parms:ssProf:  f_scan(p)" << tm_p;
+               DbgLv( 1 ) << "Sim parms:ssProf:  f_scan(p)" << tm_p;
             }
             if ( iscan > 0 )
-            {  // On a scan as we enter constant zone:  save scan times
+            { // On a scan as we enter constant zone:  save scan times
                if ( !have_scan )
-                  ssp.time_f_scan  = tm_c;
-               ssp.time_l_scan  = tm_c;
-               have_scan        = true;
-DbgLv(1) << "Sim parms:ssProf:  f_scan(c)" << tm_c;
+               {
+                  ssp.time_f_scan = tm_c;
+               }
+               ssp.time_l_scan = tm_c;
+               have_scan       = true;
+               DbgLv( 1 ) << "Sim parms:ssProf:  f_scan(c)" << tm_c;
             }
          }
          else
@@ -1806,14 +1809,13 @@ DbgLv(1) << "Sim parms:ssProf:  f_scan(c)" << tm_c;
       {  // In constant speed, looking for its end
          ss_c             = (int)( qRound( rs_c / ss_reso ) * ss_reso );
          // A change straight to a constant speed is a step without a ramp
-         const bool instant_jump = ( cspeeds.contains( ss_c )  &&  stp_c != stp_p );
-         const bool short_zone   = ( !instant_jump  &&  ( ndtimes < ss_lo_sec  ||  !have_scan ) );
+         const bool instant_jump = ( cspeeds.contains( ss_c ) && stp_c != stp_p );
+         const bool short_zone   = ( !instant_jump && ( ndtimes < ss_lo_sec || !have_scan ) );
 
-         if ( ss_c != ss_p  &&  ( instant_jump  ||  !cspeeds.contains( ss_c ) ) )
-         {  // Set speeds unequal:  the constant zone is over
-DbgLv(1) << "Sim parms:ssProf: const-end ss_p ss_c" << ss_p << ss_c
- << "ndtimes" << ndtimes << "tm_c" << tm_c
- << "rs_p rs_c" << rs_p << rs_c << "ss_c_ts" << ss_c_ts;
+         if ( ss_c != ss_p && ( instant_jump || !cspeeds.contains( ss_c ) ) )
+         { // Set speeds unequal:  the constant zone is over
+            DbgLv( 1 ) << "Sim parms:ssProf: const-end ss_p ss_c" << ss_p << ss_c << "ndtimes" << ndtimes << "tm_c" << tm_c
+                       << "rs_p rs_c" << rs_p << rs_c << "ss_c_ts" << ss_c_ts;
 
             // But, wait a minute! If the "constant zone" just ending is less than
             // 20 seconds long or contains no scans, then add it to the current
@@ -1831,9 +1833,9 @@ DbgLv(1) << "Sim parms:ssProf: BACK-to-ACCEL: naintvs" << naintvs
             }
 
             if ( !have_scan )
-            {  // No scan in this step:  its times are its end
-               ssp.time_f_scan  = tm_p;
-               ssp.time_l_scan  = tm_p;
+            { // No scan in this step:  its times are its end
+               ssp.time_f_scan = tm_p;
+               ssp.time_l_scan = tm_p;
             }
 
             // End to a true constant zone:  save a speed step
@@ -1853,7 +1855,7 @@ DbgLv(1) << "Sim parms:ssProf: BACK-to-ACCEL: naintvs" << naintvs
             have_scan        = false;
 
             if ( instant_jump )
-            {  // Already in the next constant zone
+            { // Already in the next constant zone
                ssp.time_e_accel = tm_c;
                ssp.w2t_e_accel  = w2_c;
                ssp.acceleration = 0.0;
@@ -1865,18 +1867,18 @@ DbgLv(1) << "Sim parms:ssProf: BACK-to-ACCEL: naintvs" << naintvs
 
                if ( iscan > 0 )
                {
-                  ssp.time_f_scan  = tm_c;
-                  ssp.time_l_scan  = tm_c;
-                  have_scan        = true;
+                  ssp.time_f_scan = tm_c;
+                  ssp.time_l_scan = tm_c;
+                  have_scan       = true;
                }
             }
             else
             {
-               naintvs          = 1;          // Initialize intervals counts
-               sum_accel        = accel_c;    // Re-init acceleration sum
-               ndtimes          = 0;          // Re-init duration times
-               sum_speed        = 0.0;        // Initial raw speed sum
-               in_accel         = true;       // Flag in accel zone
+               naintvs   = 1;       // Initialize intervals counts
+               sum_accel = accel_c; // Re-init acceleration sum
+               ndtimes   = 0;       // Re-init duration times
+               sum_speed = 0.0;     // Initial raw speed sum
+               in_accel  = true;    // Flag in accel zone
             }
          }
          else
@@ -1951,7 +1953,7 @@ int US_SimulationParameters::speedstepsFromSSprof()
 
    int kscan         = ( nstep > 0 ) ? speed_step[ 0 ].scans : 50;
    nstep             = nspstep;
-   const QVector< SpeedProfile > prev_steps = speed_step;
+   const QVector<SpeedProfile> prev_steps = speed_step;
    speed_step.resize( nstep );
    double ss_reso    = US_Settings::speedResolution();
 
@@ -1980,9 +1982,8 @@ DbgLv(1) << "SP: ssFssp:  ssp:" << ipp->acceleration
       int time_last     = ipp->time_l_scan;
       int time_eacc     = ipp->time_e_accel;
       // A step ends one second before the next one begins
-      int time_estep    = ( ipp->time_e_step > time_eacc ) ? ipp->time_e_step
-                                                           : ( ipp->time_b_accel + duration );
-      const bool has_accel = ( ipp->time_e_accel > ipp->time_b_accel );
+      int        time_estep    = ( ipp->time_e_step > time_eacc ) ? ipp->time_e_step : ( ipp->time_b_accel + duration );
+      const bool has_accel     = ( ipp->time_e_accel > ipp->time_b_accel );
       // Compute values needed by SpeedStep
       int delay         = time_first - ipp->time_b_accel;
       double dur_mins   = (double)duration / 60.0;
@@ -1993,12 +1994,8 @@ DbgLv(1) << "SP: ssFssp:  ssp:" << ipp->acceleration
       dly_mins          = dly_mins - (double)dly_hrs * 60.0;
       double delta_w    = w2t_estep - w2t_eacc;
       double delta_t    = (double)( time_estep - time_eacc );
-      double w2t_first  = ( delta_t > 0.0 )
-                          ? w2t_eacc + ( time_first - time_eacc ) * delta_w / delta_t
-                          : w2t_eacc;
-      double w2t_last   = ( delta_t > 0.0 )
-                          ? w2t_eacc + ( time_last  - time_eacc ) * delta_w / delta_t
-                          : w2t_eacc;
+      double w2t_first         = ( delta_t > 0.0 ) ? w2t_eacc + ( time_first - time_eacc ) * delta_w / delta_t : w2t_eacc;
+      double w2t_last          = ( delta_t > 0.0 ) ? w2t_eacc + ( time_last - time_eacc ) * delta_w / delta_t : w2t_eacc;
 
       if ( ( ss + 1 ) == nspstep )
       {  // Insure last step's end scan extends to last time
@@ -2020,18 +2017,15 @@ DbgLv(1) << "SP: ssFssp:  ssp:" << ipp->acceleration
       opp->scans             = kscan;
       opp->rotorspeed        = rspeed;
       // A step without a ramp keeps a usable rate for the parameters dialog
-      const int prev_accel   = ( ss < prev_steps.size()  &&  prev_steps[ ss ].acceleration > 0 )
-                               ? prev_steps[ ss ].acceleration
-                               : 400;
+      const int prev_accel   = ( ss < prev_steps.size() && prev_steps[ss].acceleration > 0 ) ? prev_steps[ss].acceleration : 400;
       opp->acceleration      = has_accel ? qAbs( accel ) : prev_accel;
       opp->set_speed         = (int)( qRound( (double)rspeed / ss_reso ) * ss_reso );
       opp->acceleration_flag = has_accel;
-DbgLv(1) << "SP: ssFssp:   tf tl wf wl" << time_first << time_last << w2t_first << w2t_last;
-DbgLv(1) << "SP: ssFssp:   ss:" << opp->duration_minutes << opp->delay_minutes
- << opp->w2t_first << opp->w2t_last << opp->avg_speed << opp->speed_stddev
- << opp->duration_hours << opp->delay_hours << opp->time_first << opp->time_last
- << opp->scans << opp->rotorspeed << opp->acceleration << opp->set_speed
- << opp->acceleration_flag;
+      DbgLv( 1 ) << "SP: ssFssp:   tf tl wf wl" << time_first << time_last << w2t_first << w2t_last;
+      DbgLv( 1 ) << "SP: ssFssp:   ss:" << opp->duration_minutes << opp->delay_minutes << opp->w2t_first << opp->w2t_last
+                 << opp->avg_speed << opp->speed_stddev << opp->duration_hours << opp->delay_hours << opp->time_first
+                 << opp->time_last << opp->scans << opp->rotorspeed << opp->acceleration << opp->set_speed
+                 << opp->acceleration_flag;
    }
 
    return nstep;                                 // Return number steps

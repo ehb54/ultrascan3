@@ -865,8 +865,7 @@ DbgLv(1) << "==SimPar:MAIN:SetP";
                                ? static_cast<double>( US_SimSchedule::scanTime( simparams.schedule, previous_time + delay, s ) )
                                : static_cast<double>( qRound( previous_time + delay + time_between_scans * s ) );
          scandata.omega2t = US_AstfemMath::calc_omega2t(
-            previous_w2t, previous_speed, previous_time, target_speed, sp->acceleration, scandata.seconds,
-            sp->acceleration_flag );
+            previous_w2t, previous_speed, previous_time, target_speed, sp->acceleration, scandata.seconds, sp->acceleration_flag );
          if ( s == 0 )
          {
             sp->time_first = scandata.seconds;
@@ -889,8 +888,8 @@ DbgLv(1) << "==SimPar:MAIN:SetP";
       { // Chain from the configured step end, as writetimestate() does.
          // The final scan cycle can be much earlier, but does not end the step.
          const double step_end = previous_time + duration;
-         previous_w2t = US_AstfemMath::calc_omega2t( previous_w2t, previous_speed, previous_time, target_speed,
-                                                     sp->acceleration, step_end, sp->acceleration_flag );
+         previous_w2t          = US_AstfemMath::calc_omega2t(
+            previous_w2t, previous_speed, previous_time, target_speed, sp->acceleration, step_end, sp->acceleration_flag );
          previous_time = step_end;
       }
       else
