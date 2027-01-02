@@ -263,7 +263,7 @@ struct Half
       B::mask ok;
 };
 
-US_TRIDIAG_BACKEND_INLINE void eliminate( Half& h, const double* pack, const vec& ratio, const vec* cc )
+US_TRIDIAG_BACKEND_INLINE void eliminate( Half& h, const double* pack, const vec& ratio, const vec* cc, bool check )
 {
    const vec one   = B::set1( 1.0 );
    const vec most  = B::set1( MAX_SPIKE );
@@ -278,7 +278,8 @@ US_TRIDIAG_BACKEND_INLINE void eliminate( Half& h, const double* pack, const vec
    const vec b2  = B::add( B::load( pack + 80 ), B::mul( ratio, B::load( pack + 88 ) ) );
    const vec rhs = B::add( B::add( B::mul( b0, cc[0] ), B::mul( b1, cc[1] ) ), B::mul( b2, cc[2] ) );
 
-   const vec pivot = B::sub( bb, B::mul( aa, h.g ) );
+   const vec product = B::mul( aa, h.g );
+   const vec pivot   = B::sub( bb, product );
    const vec inv   = B::div( one, pivot );
    const vec lnk   = B::mul( aa, inv );
    h.g             = B::mul( cup, inv );
@@ -292,6 +293,10 @@ US_TRIDIAG_BACKEND_INLINE void eliminate( Half& h, const double* pack, const vec
    h.ok            = B::both( h.ok, B::le( B::set1( std::numeric_limits<double>::min() ), pivot ) );
    h.ok            = B::both( h.ok, B::le( pivot, B::set1( std::numeric_limits<double>::max() ) ) );
    h.ok            = B::both( h.ok, B::both( B::le( gnext, most ), B::le( lnext, most ) ) );
+   if ( check )
+   { // Little subtracted from the diagonal.  Only for matrices that need it.
+      h.ok = B::both( h.ok, B::le( B::abs( product ), B::mul( B::set1( MAX_PIVOT_GROWTH ), B::abs( bb ) ) ) );
+   }
    h.ggrow         = B::max( gnext, one );
    h.lgrow         = B::max( lnext, one );
 
@@ -311,14 +316,15 @@ US_TRIDIAG_BACKEND_INLINE void eliminate_rows( Half&         h0,
                                                vec*          c1,
                                                double*       y,
                                                double*       g,
-                                               double*       f )
+                                               double*       f,
+                                               bool          check )
 {
    for ( int ii = 0; ii < count; ii++ )
    {
       const size_t  at   = static_cast<size_t>( row + ii ) * PANELS;
       const double* from = pack + static_cast<size_t>( row + ii ) * PACKED_ROW;
-      eliminate( h0, from, ratio, c0 + ii );
-      eliminate( h1, from + 4, ratio, c1 + ii );
+      eliminate( h0, from, ratio, c0 + ii, check );
+      eliminate( h1, from + 4, ratio, c1 + ii, check );
       B::store( y + at, h0.y );
       B::store( y + at + 4, h1.y );
       B::store( g + at, h0.g );
@@ -354,7 +360,8 @@ US_TRIDIAG_BACKEND_ATTR bool solve_varying( int                  length,
                                             double*              work,
                                             double               ratio,
                                             const double*        cold,
-                                            double*              cn )
+                                            double*              cn,
+                                            bool                 check )
 {
    const size_t packed = static_cast<size_t>( PANELS ) * length;
    const size_t stride = static_cast<size_t>( length ) + 1;
@@ -376,12 +383,12 @@ US_TRIDIAG_BACKEND_ATTR bool solve_varying( int                  length,
    for ( ; row + 4 <= length; row += 4 )
    {
       load_rows( cold, length, row + 4, c0 + 4, c1 + 4 );
-      eliminate_rows( h0, h1, pack, rat, row, 4, c0, c1, y, g, f );
+      eliminate_rows( h0, h1, pack, rat, row, 4, c0, c1, y, g, f, check );
    }
    if ( row < length )
    {
       load_rows( cold, length, row + 4, c0 + 4, c1 + 4 );
-      eliminate_rows( h0, h1, pack, rat, row, length - row, c0, c1, y, g, f );
+      eliminate_rows( h0, h1, pack, rat, row, length - row, c0, c1, y, g, f, check );
    }
 
    const bool usable_panels = B::all( B::both( h0.ok, h1.ok ) );
@@ -416,8 +423,10 @@ US_TRIDIAG_BACKEND_ATTR bool solve_varying( int                  length,
    {
       const size_t jj    = SEPARATORS * stride + length + tt;
       const double aa    = element( coef, ratio, 0, jj );
-      const double pivot = element( coef, ratio, 1, jj ) - aa * glast[SEPARATORS];
-      if ( !usable( pivot ) )
+      const double diag    = element( coef, ratio, 1, jj );
+      const double product = aa * glast[SEPARATORS];
+      const double pivot   = diag - product;
+      if ( !usable( pivot ) || !subtracts_little( product, diag ) )
       {
          return false;
       }
@@ -450,11 +459,16 @@ US_TRIDIAG_BACKEND_ATTR bool solve_varying( int                  length,
       const double aa    = element( coef, ratio, 0, jj );
       const double cup   = element( coef, ratio, 2, jj );
       const double lower = ( pp > 0 ) ? -aa * flast[pp] : 0.0;
-      const double diag  = element( coef, ratio, 1, jj ) - aa * glast[pp] - cup * vsum[pp + 1];
-      const double upper = ( pp < SEPARATORS - 1 ) ? cup * mlast[pp + 1] : 0.0;
-      const double rhs   = right_side( coef, ratio, cold, jj ) - aa * ylast[pp] - cup * zsum[pp + 1];
-      const double pivot = diag - lower * gam;
-      if ( !usable( pivot ) )
+      const double main        = element( coef, ratio, 1, jj );
+      const double from_before = aa * glast[pp];
+      const double from_after  = cup * vsum[pp + 1];
+      const double from_sep    = lower * gam;
+      const double diag        = main - from_before - from_after;
+      const double upper       = ( pp < SEPARATORS - 1 ) ? cup * mlast[pp + 1] : 0.0;
+      const double rhs         = right_side( coef, ratio, cold, jj ) - aa * ylast[pp] - cup * zsum[pp + 1];
+      const double pivot       = diag - from_sep;
+      const double subtracted  = std::abs( from_before ) + std::abs( from_after ) + std::abs( from_sep );
+      if ( !usable( pivot ) || !subtracts_little( subtracted, main ) )
       {
          return false;
       }

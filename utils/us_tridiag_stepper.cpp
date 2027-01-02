@@ -58,6 +58,89 @@ bool usable( const double pivot )
    return pivot >= std::numeric_limits<double>::min() && pivot <= std::numeric_limits<double>::max();
 }
 
+// The product subtracted from a diagonal may be at most this many times the
+//  diagonal;  more means that the elimination without pivoting loses accuracy.
+//  ASTFEM matrices stay below 1e5 (reached at s = 1e-9 while accelerating).
+constexpr double MAX_PIVOT_GROWTH = 1.0e+6;
+
+// False also for NaN
+bool             subtracts_little( const double product, const double diagonal )
+{
+   return std::abs( product ) <= MAX_PIVOT_GROWTH * std::abs( diagonal );
+}
+
+// A pivot of the elimination down only, which may be negative
+bool safe_pivot( const double pivot, const double product, const double diagonal )
+{
+   return usable( std::abs( pivot ) ) && subtracts_little( product, diagonal );
+}
+
+// True if US_AstfemMath::tridiag() solves this matrix accurately
+bool down_only_is_safe( const double* aa, const double* bb, const double* cc, const int rows )
+{
+   double pivot = bb[0];
+   bool   safe  = usable( std::abs( pivot ) );
+   for ( int jj = 1; jj < rows && safe; jj++ )
+   {
+      const double product = aa[jj] * ( cc[jj - 1] / pivot );
+      pivot                = bb[jj] - product;
+      safe                 = safe_pivot( pivot, product, bb[jj] );
+   }
+   return safe;
+}
+
+// Tridiagonal solve with partial pivoting, as LAPACK dgtsv:  rows j and j+1
+//  are interchanged if that gives the greater pivot, which puts an element into
+//  the second upper diagonal du2.  All arrays are overwritten, x (the right
+//  hand side) by the solution.  False if a pivot is zero (singular matrix).
+bool solve_pivoted( const double* aa, double* bb, double* cc, double* du2, double* xx, const int rows )
+{
+   for ( int jj = 0; jj < rows - 1; jj++ )
+   {
+      const double below = aa[jj + 1];
+      if ( std::abs( bb[jj] ) >= std::abs( below ) )
+      {
+         if ( bb[jj] == 0.0 )
+         {
+            return false;
+         }
+         const double factor = below / bb[jj];
+         bb[jj + 1] -= factor * cc[jj];
+         xx[jj + 1] -= factor * xx[jj];
+         du2[jj] = 0.0;
+      }
+      else
+      {
+         const double factor = bb[jj] / below;
+         const double diag   = bb[jj + 1];
+         const double rhs    = xx[jj + 1];
+         const double upper  = ( jj < rows - 2 ) ? cc[jj + 1] : 0.0;
+         bb[jj]              = below;
+         bb[jj + 1]          = cc[jj] - factor * diag;
+         cc[jj]              = diag;
+         du2[jj]             = upper;
+         xx[jj + 1]          = xx[jj] - factor * rhs;
+         xx[jj]              = rhs;
+         if ( jj < rows - 2 )
+         {
+            cc[jj + 1] = -factor * upper;
+         }
+      }
+   }
+   if ( bb[rows - 1] == 0.0 )
+   {
+      return false;
+   }
+
+   xx[rows - 1] /= bb[rows - 1];
+   xx[rows - 2] = ( xx[rows - 2] - cc[rows - 2] * xx[rows - 1] ) / bb[rows - 2];
+   for ( int jj = rows - 3; jj >= 0; jj-- )
+   {
+      xx[jj] = ( xx[jj] - cc[jj] * xx[jj + 1] - du2[jj] * xx[jj + 2] ) / bb[jj];
+   }
+   return true;
+}
+
 // Values at or below the floor (1e-30 of the loading) are dropped only if no
 //  value can grow by more than this factor in the substitution outward
 constexpr double MAX_GROWTH = 1.0e+10;
@@ -66,6 +149,11 @@ constexpr double MAX_GROWTH = 1.0e+10;
 //  differences of the results, which loses about as many digits as the factors
 //  grow.  Panels are used only if no factor or run of factors exceeds this.
 constexpr double MAX_SPIKE = 1.0e+4;
+
+// A panel row subtracts at most MAX_SPIKE times its lower element from its
+//  diagonal.  With this bound on lower / diagonal, MAX_PIVOT_GROWTH holds and
+//  the panels need not test it row by row.
+constexpr double MAX_LOWER = MAX_PIVOT_GROWTH / MAX_SPIKE;
 
 // Smaller spike factors are set to zero:  they contribute nothing, and
 //  arithmetic on denormal numbers is slow.  Products of two of them are
@@ -442,7 +530,7 @@ bool has_avx()
 struct TridiagKernels
 {
       void ( *constant )( int, int, const double*, const double*, const double*, double*, const double*, double* );
-      bool ( *varying )( int, int, const double*, const double* const*, double*, double, const double*, double* );
+      bool ( *varying )( int, int, const double*, const double* const*, double*, double, const double*, double*, bool );
 };
 
 const TridiagKernels& tridiag_kernels()
@@ -500,6 +588,7 @@ void US_TridiagStepper::reset( int rows, int offset )
    cfloor       = 0.0;
    two_ways     = false;
    windowed     = false;
+   pivoting     = false;
    const_panels = false;
    var_panels   = false;
    method       = Method::None;
@@ -547,22 +636,29 @@ void US_TridiagStepper::set_constant( const double* const* ca, const double* con
    const auto scaled = [&]( const int jj, const double pivot, const double link )
    { return Row{ -cb[0][jj] / pivot, -cb[1][jj] / pivot, -cb[2][jj] / pivot, link / pivot }; };
 
+   bool down_safe   = true; // The elimination down only is accurate
+   bool down_little = true;
    for ( int jj = 0; jj < nrows; jj++ )
    {
-      const double link = ( jj > 0 ) ? aa[jj] : 0.0;
-      pdown[jj]         = ( jj > 0 ) ? bb[jj] - link * down_gam[jj - 1] : bb[jj];
-      down_gam[jj]      = ( jj < nrows - 1 ) ? cc[jj] / pdown[jj] : 0.0;
-      down[jj]          = scaled( jj, pdown[jj], link );
+      const double link    = ( jj > 0 ) ? aa[jj] : 0.0;
+      const double product = ( jj > 0 ) ? link * down_gam[jj - 1] : 0.0;
+      pdown[jj]            = ( jj > 0 ) ? bb[jj] - product : bb[jj];
+      down_safe            = down_safe && safe_pivot( pdown[jj], product, bb[jj] );
+      down_little          = down_little && subtracts_little( product, bb[jj] );
+      down_gam[jj]         = ( jj < nrows - 1 ) ? cc[jj] / pdown[jj] : 0.0;
+      down[jj]             = scaled( jj, pdown[jj], link );
    }
 
    // Without pivoting, all pivots should be positive like the diagonal.  If
-   //  not, use the elimination down only, as US_AstfemMath::tridiag does.
-   two_ways = true;
+   //  not, use the elimination down only, and if that is not accurate either,
+   //  partial pivoting.
+   two_ways = down_little;
    for ( int jj = nrows - 1; jj >= 0 && two_ways; jj-- )
    {
-      const double link = ( jj < nrows - 1 ) ? cc[jj] : 0.0;
-      pup[jj]           = ( jj < nrows - 1 ) ? bb[jj] - link * up_gam[jj + 1] : bb[jj];
-      two_ways          = usable( pup[jj] ) && usable( pdown[jj] );
+      const double link    = ( jj < nrows - 1 ) ? cc[jj] : 0.0;
+      const double product = ( jj < nrows - 1 ) ? link * up_gam[jj + 1] : 0.0;
+      pup[jj]              = ( jj < nrows - 1 ) ? bb[jj] - product : bb[jj];
+      two_ways             = usable( pup[jj] ) && usable( pdown[jj] ) && subtracts_little( product, bb[jj] );
       if ( !two_ways )
       {
          break;
@@ -593,6 +689,43 @@ void US_TridiagStepper::set_constant( const double* const* ca, const double* con
    // The panels solve all rows, so they need the same proof as the window that
    //  values below the floor may be dropped
    const_panels = windowed && nrows >= MIN_PANEL_ROWS && factor_panels( ca, cb );
+
+   pivoting = !two_ways && !down_safe;
+   if ( pivoting )
+   {
+      keep_constant( ca, cb );
+   }
+}
+
+void US_TridiagStepper::keep_constant( const double* const* ca, const double* const* cb )
+{
+   for ( int dd = 0; dd < 3; dd++ )
+   {
+      ka.diag[dd].assign( ca[dd], ca[dd] + nrows );
+      kb.diag[dd].resize( nrows );
+      for ( int jj = 0; jj < nrows; jj++ )
+      {
+         kb.diag[dd][jj] = -cb[dd][jj];
+      }
+      work.diag[dd].resize( nrows + 1 );
+   }
+   rvec.resize( nrows );
+   inverse.resize( nrows );
+}
+
+// Solve the system in work and rvec.  The concentrations change only if that
+//  succeeds.
+bool US_TridiagStepper::step_pivoting()
+{
+   method = Method::Pivoting;
+   if ( !solve_pivoted( work.diag[0].data(), work.diag[1].data(), work.diag[2].data(), inverse.data(), rvec.data(), nrows ) )
+   {
+      return false;
+   }
+   std::copy( rvec.begin(), rvec.begin() + nrows, cvec.begin() + PAD );
+   low  = 0;
+   high = nrows;
+   return true;
 }
 
 // Eliminate each panel as if it were a system of its own, with the values of
@@ -639,10 +772,11 @@ bool US_TridiagStepper::factor_panels( const double* const* ca, const double* co
 
       for ( int kk = 0; kk < size; kk++ )
       {
-         const int    jj    = start + kk;
-         const double sub   = ( jj > 0 ) ? aa[jj] : 0.0;
-         const double pivot = bb[jj] - sub * gam;
-         if ( !usable( pivot ) )
+         const int    jj      = start + kk;
+         const double sub     = ( jj > 0 ) ? aa[jj] : 0.0;
+         const double product = sub * gam;
+         const double pivot   = bb[jj] - product;
+         if ( !usable( pivot ) || !subtracts_little( product, bb[jj] ) )
          {
             return false;
          }
@@ -692,12 +826,16 @@ bool US_TridiagStepper::factor_panels( const double* const* ca, const double* co
    double lgrow = 1.0;
    for ( int pp = 0; pp < SEPARATORS; pp++ )
    {
-      const int    jj    = pp * ( length + 1 ) + length;
-      const double lower = ( pp > 0 ) ? -aa[jj] * flast[pp] : 0.0;
-      const double diag  = bb[jj] - aa[jj] * glast[pp] - cc[jj] * vsum[pp + 1];
-      const double upper = ( pp < SEPARATORS - 1 ) ? cc[jj] * mlast[pp + 1] : 0.0;
-      const double pivot = diag - lower * gam;
-      if ( !usable( pivot ) )
+      const int    jj          = pp * ( length + 1 ) + length;
+      const double lower       = ( pp > 0 ) ? -aa[jj] * flast[pp] : 0.0;
+      const double from_before = aa[jj] * glast[pp];
+      const double from_after  = cc[jj] * vsum[pp + 1];
+      const double from_sep    = lower * gam;
+      const double diag        = bb[jj] - from_before - from_after;
+      const double upper       = ( pp < SEPARATORS - 1 ) ? cc[jj] * mlast[pp + 1] : 0.0;
+      const double pivot       = diag - from_sep;
+      if ( !usable( pivot ) || !subtracts_little( from_before, bb[jj] ) || !subtracts_little( from_after, bb[jj] ) ||
+           !subtracts_little( from_sep, bb[jj] ) )
       {
          return false;
       }
@@ -720,7 +858,7 @@ bool US_TridiagStepper::factor_panels( const double* const* ca, const double* co
    return true;
 }
 
-void US_TridiagStepper::step()
+bool US_TridiagStepper::step()
 {
    // Rows [first,last) have a nonzero right hand side (or are all rows)
    const int first = windowed ? std::max( 0, low - off - 2 ) : 0;
@@ -728,7 +866,7 @@ void US_TridiagStepper::step()
    if ( first >= last )
    {
       method = Method::None;
-      return;
+      return true;
    }
 
    // The panels solve all rows:  faster only if about half of them are needed
@@ -746,10 +884,25 @@ void US_TridiagStepper::step()
                                   cn );
       method = Method::Panels;
       drop_below_floor( 0, nrows );
-      return;
+      return true;
+   }
+
+   if ( pivoting )
+   {
+      const double* cold = cvec.data() + PAD + off;
+      for ( int dd = 0; dd < 3; dd++ )
+      {
+         std::copy( ka.diag[dd].begin(), ka.diag[dd].end(), work.diag[dd].begin() );
+      }
+      for ( int jj = 0; jj < nrows; jj++ )
+      {
+         rvec[jj] = kb.diag[0][jj] * cold[jj] + kb.diag[1][jj] * cold[jj + 1] + kb.diag[2][jj] * cold[jj + 2];
+      }
+      return step_pivoting();
    }
 
    step_both_ends( first, last );
+   return true;
 }
 
 // Zero the values at both ends of rows [from,to) that are at or below the
@@ -885,11 +1038,49 @@ void US_TridiagStepper::set_varying( const double* const* ca1,
    va.diag[2][nrows - 1]  = 0.0;
    dva.diag[2][nrows - 1] = 0.0;
 
-   var_panels = nrows >= MIN_PANEL_ROWS;
+   var_panels   = nrows >= MIN_PANEL_ROWS;
+   bounded_low  = 1.0;
+   bounded_high = 0.0;
    if ( var_panels )
    {
       pack_panels();
+      // The ratios of an accelerating rotor
+      if ( lower_bounded( 0.0 ) && lower_bounded( 1.0 ) )
+      {
+         bounded_low  = 0.0;
+         bounded_high = 1.0;
+      }
    }
+}
+
+bool US_TridiagStepper::lower_bounded( const double ratio ) const
+{
+   bool bounded = true; // False also for NaN
+   for ( int jj = 0; jj < nrows; jj++ )
+   {
+      const double lower = va.diag[0][jj] + ratio * dva.diag[0][jj];
+      const double diag  = va.diag[1][jj] + ratio * dva.diag[1][jj];
+      bounded            = bounded && std::abs( lower ) <= MAX_LOWER * diag;
+   }
+   return bounded;
+}
+
+// The bound is convex in the ratio:  it holds between two ratios if it holds
+//  at both
+bool US_TridiagStepper::panels_need_check( const double ratio )
+{
+   if ( ratio >= bounded_low && ratio <= bounded_high )
+   {
+      return false;
+   }
+   if ( !lower_bounded( ratio ) )
+   {
+      return true;
+   }
+   const bool none = bounded_low > bounded_high;
+   bounded_low     = none ? ratio : std::min( bounded_low, ratio );
+   bounded_high    = none ? ratio : std::max( bounded_high, ratio );
+   return false;
 }
 
 // The panel rows of the 12 diagonals, in the order the kernel reads them
@@ -926,7 +1117,7 @@ void US_TridiagStepper::pack_panels()
    }
 }
 
-void US_TridiagStepper::step( double ratio )
+bool US_TridiagStepper::step( double ratio )
 {
    double*       cn   = cvec.data() + PAD;
    const double* cold = cn + off;
@@ -959,10 +1150,11 @@ void US_TridiagStepper::step( double ratio )
                                       panel_work.data(),
                                       ratio,
                                       cold,
-                                      cn ) )
+                                      cn,
+                                      panels_need_check( ratio ) ) )
       {
          method = Method::Panels;
-         return;
+         return true;
       }
    }
 
@@ -999,30 +1191,32 @@ void US_TridiagStepper::step( double ratio )
    double     iup   = 0.0;
    double     ydown = 0.0;
    double     yup   = 0.0;
-   bool       safe  = true; // All pivots are usable
+   bool       safe  = true; // All pivots are usable, with little subtracted
 
    const auto eliminate_down = [&]()
    {
-      const double link  = aa[jd] * idown;
-      const double coup  = ( jd > 0 ) ? cc[jd - 1] : 0.0;
-      ydown              = rr[jd] - link * ydown;
-      const double pivot = bb[jd] - link * coup;
-      safe               = safe && usable( pivot );
-      idown              = 1.0 / pivot;
-      yy[jd]             = ydown;
-      inv[jd]            = idown;
+      const double link    = aa[jd] * idown;
+      const double coup    = ( jd > 0 ) ? cc[jd - 1] : 0.0;
+      ydown                = rr[jd] - link * ydown;
+      const double product = link * coup;
+      const double pivot   = bb[jd] - product;
+      safe                 = safe && usable( pivot ) && subtracts_little( product, bb[jd] );
+      idown                = 1.0 / pivot;
+      yy[jd]               = ydown;
+      inv[jd]              = idown;
       jd++;
    };
    const auto eliminate_up = [&]()
    {
-      const double link  = cc[ju] * iup;
-      const double coup  = aa[ju + 1];
-      yup                = rr[ju] - link * yup;
-      const double pivot = bb[ju] - link * coup;
-      safe               = safe && usable( pivot );
-      iup                = 1.0 / pivot;
-      yy[ju]             = yup;
-      inv[ju]            = iup;
+      const double link    = cc[ju] * iup;
+      const double coup    = aa[ju + 1];
+      yup                  = rr[ju] - link * yup;
+      const double product = link * coup;
+      const double pivot   = bb[ju] - product;
+      safe                 = safe && usable( pivot ) && subtracts_little( product, bb[ju] );
+      iup                  = 1.0 / pivot;
+      yy[ju]               = yup;
+      inv[ju]              = iup;
       ju--;
    };
 
@@ -1040,16 +1234,22 @@ void US_TridiagStepper::step( double ratio )
       eliminate_up();
    }
 
-   const double ldown = aa[mid] * idown;
-   const double lup   = cc[mid] * iup;
-   const double pivot = bb[mid] - ldown * cc[mid - 1] - lup * aa[mid + 1];
+   const double ldown     = aa[mid] * idown;
+   const double lup       = cc[mid] * iup;
+   const double from_down = ldown * cc[mid - 1];
+   const double from_up   = lup * aa[mid + 1];
+   const double pivot     = bb[mid] - from_down - from_up;
 
-   if ( !safe || !usable( pivot ) )
-   { // Not safe from both ends:  eliminate down only
+   if ( !safe || !usable( pivot ) || !subtracts_little( from_down, bb[mid] ) || !subtracts_little( from_up, bb[mid] ) )
+   { // Not safe from both ends:  eliminate down only, or pivot
+      if ( !down_only_is_safe( aa, bb, cc, nrows ) )
+      {
+         return step_pivoting();
+      }
       method = Method::DownOnly;
       US_AstfemMath::tridiag( aa, bb, cc, rr, yy, nrows );
       std::copy( yy, yy + nrows, cn );
-      return;
+      return true;
    }
 
    method       = Method::BothEnds;
@@ -1076,4 +1276,5 @@ void US_TridiagStepper::step( double ratio )
       cup    = yy[ju] * inv[ju] - ( aa[ju] * inv[ju] ) * cup;
       cn[ju] = cup;
    }
+   return true;
 }

@@ -793,7 +793,11 @@ DbgLv(1)<< "RSA:3-calc: meniscus bottom" << af_params.current_meniscus << af_par
                af_params.start_om2t = omeg0;
 
                // Simulate for the acceleration zone
-               calculate_ni( current_speed, next_speed, speed_step, CT0, simdata, true );
+               const int accel_status = calculate_ni( current_speed, next_speed, speed_step, CT0, simdata, true );
+               if ( accel_status < 0 )
+               {
+                  return accel_status;
+               }
 
                qApp->processEvents();
                if ( stopFlag ) return 1;
@@ -881,7 +885,11 @@ DbgLv(2) <<" CALC:_ni: speed" << avg_speed << "step" << speed_step
  << "sp-men,bot" << simparams.meniscus << simparams.bottom
  << "af-men,bot" << af_params.current_meniscus << af_params.current_bottom
  << "cdset_speed" << af_params.cdset_speed;
-            calculate_ni( avg_speed, avg_speed, speed_step, CT0, simdata, false );
+            const int status = calculate_ni( avg_speed, avg_speed, speed_step, CT0, simdata, false );
+            if ( status < 0 )
+            {
+               return status;
+            }
 
             qApp->processEvents();
             if ( stopFlag ) return 1;
@@ -2133,13 +2141,12 @@ DbgLv(1) << "C_ni:  IS_ZERO !!  1st step time" << last_time << "rpm_stop" << rpm
       }
 #endif
 
-      if ( accel )
+      const bool solved = accel ? stepper.step( sq( rpm_current / rpm_stop ) ) : stepper.step();
+      if ( !solved )
       {
-         stepper.step( sq( rpm_current / rpm_stop ) );
-      }
-      else
-      {
-         stepper.step();
+         qWarning().noquote()
+            << QString( "ASTFEM: time step %1 of speed step %2 has a singular matrix; simulation refused" ).arg( jt ).arg( step );
+         return -1;
       }
 
       store_scan( jt + scan0 );
