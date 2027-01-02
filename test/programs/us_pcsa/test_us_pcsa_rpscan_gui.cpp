@@ -1,9 +1,10 @@
 //! \file test_us_pcsa_rpscan_gui.cpp
 //! \brief The PCSA alpha scan, with one and two threads.
 //!
-//! A scan in which every solute is cut must stop with a message and leave no
-//! curve to pick from.  A scan with solutes plots finite values that do not
-//! depend on the thread count.
+//! A scan in which every solute is cut, or whose alpha range is not usable,
+//! must stop with a message and leave no curve to pick from.  A scan with
+//! solutes plots finite values that do not depend on the thread count, for
+//! any number of alphas, and that match a fit at each alpha.
 
 #include <QLineEdit>
 #include <QMessageBox>
@@ -26,8 +27,9 @@
 
 namespace
 {
-// A small velocity dataset with one sharpening-free moving boundary
-QString make_dataset( const QString& work, US_SolveSim::DataSet& dset )
+// A small velocity dataset with one sharpening-free moving boundary, its
+// readings multiplied by scale
+QString make_dataset( const QString& work, US_SolveSim::DataSet& dset, double scale = 1.0 )
 {
    const QString      runID    = "testpcsascan";
    const QString      aucname  = runID + ".RI.1.A.260.auc";
@@ -58,7 +60,7 @@ QString make_dataset( const QString& work, US_SolveSim::DataSet& dset )
       const double rmid = 5.905 * exp( 4.0e-13 * scan.omega2t );
       for ( double radius : raw.xvalues )
       {
-         scan.rvalues << 0.25 * ( 1.0 + std::erf( ( radius - rmid ) / 0.08 ) );
+         scan.rvalues << scale * 0.25 * ( 1.0 + std::erf( ( radius - rmid ) / 0.08 ) );
       }
       raw.scanData << scan;
    }
@@ -143,6 +145,44 @@ QVector<QPointF> curve_points( QWidget* dialog )
    }
 
    return points;
+}
+
+// The points of the alpha points curve: one per alpha
+QVector<QPointF> alpha_points( QWidget* dialog )
+{
+   QVector<QPointF> points;
+   const QwtPlot*   plot = dialog->findChild<QwtPlot*>();
+
+   for ( const QwtPlotItem* item : plot->itemList( QwtPlotItem::Rtti_PlotCurve ) )
+   {
+      const auto* curve = static_cast<const QwtPlotCurve*>( item );
+
+      if ( curve->title().text() != "Alpha Points" )
+      {
+         continue;
+      }
+
+      for ( size_t ii = 0; ii < curve->dataSize(); ii++ )
+      {
+         points << curve->sample( static_cast<int>( ii ) );
+      }
+   }
+
+   return points;
+}
+
+QString selected_alpha( QWidget* dialog )
+{
+   // The only line edit of the dialog that can be edited
+   for ( QLineEdit* le : dialog->findChildren<QLineEdit*>() )
+   {
+      if ( !le->isReadOnly() && qobject_cast<QwtCounter*>( le->parentWidget() ) == nullptr )
+      {
+         return le->text();
+      }
+   }
+
+   return QString();
 }
 } // namespace
 
@@ -237,7 +277,250 @@ class US_PcsaRpScanGuiTest : public QObject
          }
       }
 
+      void defaultRange()
+      {
+         int                       nthr  = 2;
+         double                    alpha = 0.0;
+         QScopedPointer<US_RpScan> dialog( new US_RpScan( dsets, mrec, nthr, alpha ) );
+         dialog->show();
+
+         QCOMPARE( run_scan( dialog.data() ), QStringList() );
+         QCOMPARE( alpha_points( dialog.data() ).size(), 40 ); // 0.020 to 0.800 by 0.020
+      }
+
+      void unusableRange_data()
+      {
+         QTest::addColumn<double>( "start" );
+         QTest::addColumn<double>( "end" );
+         QTest::addColumn<double>( "increment" );
+         QTest::addColumn<int>( "threads" );
+         QTest::addColumn<QString>( "expected" );
+
+         for ( int threads : { 1, 2 } )
+         {
+            const QByteArray suffix = threads == 1 ? ", one thread" : ", two threads";
+            QTest::newRow( "increment zero" + suffix ) << 0.1 << 0.8 << 0.0 << threads << "increment is zero";
+            QTest::newRow( "end below start" + suffix ) << 0.8 << 0.1 << 0.1 << threads << "below";
+            QTest::newRow( "end just below start" + suffix ) << 0.2 << 0.19 << 0.1 << threads << "below";
+            QTest::newRow( "too many alphas" + suffix ) << 0.0 << 1000.0 << 0.001 << threads << "more than";
+         }
+      }
+
+      void unusableRange()
+      {
+         QFETCH( double, start );
+         QFETCH( double, end );
+         QFETCH( double, increment );
+         QFETCH( int, threads );
+         QFETCH( QString, expected );
+
+         int                       nthr  = threads;
+         double                    alpha = 0.25;
+         QScopedPointer<US_RpScan> dialog( new_dialog( nthr, alpha ) );
+
+         // A good scan first: the refused one must not keep its curve
+         QCOMPARE( run_scan( dialog.data() ), QStringList() );
+         set_range( dialog.data(), start, end, increment );
+         const QStringList messages = run_scan( dialog.data() );
+
+         QCOMPARE( messages.size(), 1 );
+         QVERIFY2( messages[0].contains( expected ), qPrintable( messages[0] ) );
+         QVERIFY( has_line_text( dialog.data(), expected ) );
+         QVERIFY( QApplication::overrideCursor() == nullptr );
+         QVERIFY( curve_points( dialog.data() ).isEmpty() );
+         button( dialog.data(), "Accept" )->click();
+         QCOMPARE( alpha, 0.25 );
+      }
+
+      void fewAlphas_data()
+      {
+         QTest::addColumn<double>( "start" );
+         QTest::addColumn<double>( "end" );
+         QTest::addColumn<double>( "increment" );
+         QTest::addColumn<int>( "threads" );
+         QTest::addColumn<int>( "count" );
+
+         QTest::newRow( "one alpha, one thread" ) << 0.2 << 0.2 << 0.1 << 1 << 1;
+         QTest::newRow( "one alpha, increment zero" ) << 0.2 << 0.2 << 0.0 << 1 << 1;
+         QTest::newRow( "one alpha, eight threads" ) << 0.2 << 0.2 << 0.1 << 8 << 1;
+         QTest::newRow( "two alphas, one thread" ) << 0.2 << 0.3 << 0.1 << 1 << 2;
+         QTest::newRow( "two alphas, eight threads" ) << 0.2 << 0.3 << 0.1 << 8 << 2;
+         QTest::newRow( "three alphas, three threads" ) << 0.2 << 0.4 << 0.1 << 3 << 3;
+         QTest::newRow( "three alphas, eight threads" ) << 0.2 << 0.4 << 0.1 << 8 << 3;
+         QTest::newRow( "four alphas, two threads" ) << 0.2 << 0.5 << 0.1 << 2 << 4;
+         QTest::newRow( "seven alphas, eight threads" ) << 0.2 << 0.8 << 0.1 << 8 << 7;
+         // The count is rounded:  here the last alpha is 0.9
+         QTest::newRow( "increment not dividing the range" ) << 0.1 << 0.8 << 0.4 << 2 << 3;
+         QTest::newRow( "forty alphas, eight threads" ) << 0.02 << 0.8 << 0.02 << 8 << 40;
+      }
+
+      void fewAlphas()
+      {
+         QFETCH( double, start );
+         QFETCH( double, end );
+         QFETCH( double, increment );
+         QFETCH( int, threads );
+         QFETCH( int, count );
+
+         check_scan( start, end, increment, threads, count );
+      }
+
+      void startAlphaZero_data()
+      {
+         QTest::addColumn<int>( "threads" );
+         QTest::newRow( "one thread" ) << 1;
+         QTest::newRow( "two threads" ) << 2;
+      }
+
+      void startAlphaZero()
+      {
+         QFETCH( int, threads );
+         check_scan( 0.0, 0.8, 0.1, threads, 9 );
+      }
+
+      void manyAlphas()
+      {
+         // Nearly the largest scan:  its results must not pile up on the stack
+         int                       nthr  = 8;
+         double                    alpha = 0.0;
+         QScopedPointer<US_RpScan> dialog( new_dialog( nthr, alpha ) );
+         set_range( dialog.data(), 0.0, 1.0, 0.000101 );
+
+         QCOMPARE( run_scan( dialog.data() ), QStringList() );
+         QCOMPARE( alpha_points( dialog.data() ).size(), 9902 );
+      }
+
+      void zeroMaxima_data()
+      {
+         QTest::addColumn<double>( "scale" );
+         QTest::newRow( "no concentration" ) << -1.0; // Only the norm is zero
+         QTest::newRow( "no signal" ) << 0.0;         // Variance and norm are zero
+      }
+
+      void zeroMaxima()
+      {
+         QFETCH( double, scale );
+         US_SolveSim::DataSet flat;
+         const QString        error = make_dataset( work.path(), flat, scale );
+         QVERIFY2( error.isEmpty(), qPrintable( error ) );
+         QList<US_SolveSim::DataSet*> flat_sets = { &flat };
+
+         int                          nthr  = 1;
+         double                       alpha = 0.0;
+         QScopedPointer<US_RpScan>    dialog( new US_RpScan( flat_sets, mrec, nthr, alpha ) );
+         set_range( dialog.data(), 0.1, 0.8, 0.1 );
+         dialog->show();
+
+         QCOMPARE( run_scan( dialog.data() ), QStringList() );
+         const QVector<QPointF> points = alpha_points( dialog.data() );
+         QCOMPARE( points.size(), 8 );
+
+         for ( const QPointF& point : points )
+         {
+            QVERIFY( std::isfinite( point.x() ) && std::isfinite( point.y() ) );
+            QCOMPARE( point.y(), 0.0 );
+         }
+
+         for ( const QPointF& point : curve_points( dialog.data() ) )
+         {
+            QVERIFY( std::isfinite( point.x() ) && std::isfinite( point.y() ) );
+         }
+
+         const double selected = selected_alpha( dialog.data() ).toDouble();
+         QVERIFY( selected >= 0.1 && selected <= 0.8 );
+      }
+
    private:
+      void set_range( US_RpScan* dialog, double start, double end, double increment )
+      {
+         const QList<QwtCounter*> counters = dialog->findChildren<QwtCounter*>();
+         counters[0]->setValue( start );
+         counters[1]->setValue( end );
+         counters[2]->setValue( increment );
+      }
+
+      // The plotted points of a scan are those of a fit at each alpha, and are
+      // the same as with one thread;  the selected alpha is one of the range
+      void check_scan( double start, double end, double increment, int threads, int count )
+      {
+         QVector<QPointF> single;
+
+         for ( int pass = 0; pass < 2; pass++ )
+         {
+            int                       nthr  = pass == 0 ? 1 : threads;
+            double                    alpha = 0.25;
+            QScopedPointer<US_RpScan> dialog( new_dialog( nthr, alpha ) );
+            set_range( dialog.data(), start, end, increment );
+
+            QCOMPARE( run_scan( dialog.data() ), QStringList() );
+            QVERIFY( has_line_text( dialog.data(), "alphas evaluated" ) );
+            QVERIFY( QApplication::overrideCursor() == nullptr );
+            const QVector<QPointF> points = alpha_points( dialog.data() );
+            QCOMPARE( points.size(), count );
+
+            for ( const QPointF& point : curve_points( dialog.data() ) )
+            {
+               QVERIFY( std::isfinite( point.x() ) && std::isfinite( point.y() ) );
+            }
+
+            if ( pass == 0 )
+            {
+               single = points;
+               compare_with_fits( points, start, increment );
+
+               if ( count < 7 )
+               { // Too few points for an elbow: the middle alpha, and only the curve
+                  QCOMPARE( curve_points( dialog.data() ).size(), 2 * count );
+                  QCOMPARE( selected_alpha( dialog.data() ).toDouble(), start + ( count / 2 ) * increment );
+               }
+            }
+
+            else
+            {
+               for ( int ii = 0; ii < count; ii++ )
+               {
+                  QCOMPARE( points[ii].x(), single[ii].x() );
+                  QCOMPARE( points[ii].y(), single[ii].y() );
+               }
+            }
+
+            // A pick on the plot selects an alpha of the range
+            QVERIFY( QMetaObject::invokeMethod( dialog.data(), "mouse", Qt::DirectConnection, Q_ARG( QPointF, points.last() ) ) );
+            const double last     = start + ( count - 1 ) * increment;
+            const double selected = selected_alpha( dialog.data() ).toDouble();
+            QVERIFY( selected >= start - 1e-9 && selected <= last + 1e-9 );
+            button( dialog.data(), "Accept" )->click();
+            QCOMPARE( alpha, selected );
+         }
+      }
+
+      // Each point is (variance, norm) of a fit at its alpha, both times a
+      // power of ten
+      void compare_with_fits( const QVector<QPointF>& points, double start, double increment )
+      {
+         double xscale = 0.0;
+         double yscale = 0.0;
+
+         for ( int ii = 0; ii < points.size(); ii++ )
+         {
+            US_SolveSim::Simulation sim;
+            sim.alpha    = start + ii * increment;
+            sim.zsolutes = mrec.isolutes;
+            US_SolveSim solvesim( dsets, 0, false );
+            solvesim.calc_residuals( 0, 1, sim );
+
+            if ( ii == 0 )
+            {
+               xscale = std::pow( 10.0, std::round( std::log10( points[0].x() / sim.variance ) ) );
+               yscale = std::pow( 10.0, std::round( std::log10( points[0].y() / sim.xnormsq ) ) );
+            }
+
+            const QString where = QString( "alpha %1" ).arg( sim.alpha );
+            QVERIFY2( std::abs( points[ii].x() - xscale * sim.variance ) <= 1e-7 * points[ii].x(), qPrintable( where ) );
+            QVERIFY2( std::abs( points[ii].y() - yscale * sim.xnormsq ) <= 1e-7 * points[ii].y(), qPrintable( where ) );
+         }
+      }
+
       // A scan dialog set to the eight alphas 0.1, 0.2, ..., 0.8
       US_RpScan* new_dialog( int& nthr, double& alpha )
       {

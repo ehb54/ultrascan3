@@ -157,7 +157,7 @@ int US_Math2::nearest_curve_point( double* xs, double* ys, const int npoints,
       }
    }
 
-   if ( interp )
+   if ( interp && npoints > 1 )
    {  // Interpolate a curve point between nearest point and an adjacent one
       int    jmin1  = jmin - 1;   // Index to point preceding the nearest
       int    jmin2  = jmin + 1;   // Index to point following the nearest

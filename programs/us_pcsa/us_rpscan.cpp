@@ -4,10 +4,8 @@
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_math2.h"
-#include "us_nnls.h"
 #include "us_pcsa.h"
 #include "us_settings.h"
-#include "us_sleep.h"
 #include <QMessageBox>
 #include <qwt_scale_draw.h>
 #include <qwt_scale_widget.h>
@@ -215,12 +213,43 @@ void US_RpScan::scan()
    double calpha = ct_stralpha->value();
    double ealpha = ct_endalpha->value();
    double dalpha = ct_incalpha->value();
-   nalpha        = qRound( ( ealpha - calpha ) / dalpha ) + 1;
+
+   // Check the range before anything is computed.  Each alpha is a refit, and
+   // more than 10000 would take hours:  that is already ten times finer than
+   // the range 0 to 1 in steps of 0.001.
+   constexpr int    max_alphas = 10000;
+   constexpr double same_alpha = 1.0e-9;
+   const double     span       = ealpha - calpha;
+   const bool       one_alpha  = qAbs( span ) < same_alpha;
+   QString          problem;
+
+   if ( !one_alpha && span < 0.0 )
+   {
+      problem = tr( "The ending alpha is below the starting alpha. Raise the ending alpha or lower the starting alpha." );
+   }
+   else if ( !one_alpha && dalpha <= 0.0 )
+   {
+      problem = tr( "The alpha increment is zero. Set an increment above zero." );
+   }
+   else if ( !one_alpha && span / dalpha >= max_alphas - 0.5 )
+   {
+      problem =
+         tr( "The range and increment give more than %1 alphas. Raise the increment or narrow the range." ).arg( max_alphas );
+   }
+
+   if ( !problem.isEmpty() )
+   {
+      stop_scan( problem );
+      return;
+   }
+
+   nalpha       = one_alpha ? 1 : qRound( span / dalpha ) + 1;
+   refit_failed = false;
    alphas.clear();
    varias.clear();
    xnorms.clear();
    b_progress->reset();
-   b_progress->setRange( 1, nalpha );
+   b_progress->setRange( qMin( 1, nalpha - 1 ), nalpha );
    double varmx  = 0.0;
    double xnomx  = 0.0;
    double v_vari = 0.0;
@@ -264,10 +293,10 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
             }
          }
 
-         else
-         {  // After 1st, regularize by modifying A matrix diagonal, then NNLS
-            apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b,
-                         nscans, npoints, nisols, v_vari, v_xnsq );
+         else if ( !US_SolveSim::refit_alpha( calpha, sv_nnls_a, sv_nnls_b, nscans * npoints, nisols, v_vari, v_xnsq ) )
+         { // Alphas after the first are refits of the saved A and B
+            refit_failed = true;
+            break;
          }
 
          varias[ ja ]       = v_vari;
@@ -316,10 +345,15 @@ DbgLv(1) << "a v x" << calpha << v_vari << v_xnsq;
       le_stattext->setText( astat );
       b_progress->setValue( 1 );
 
-      for ( int jt = 0; jt < nthr; jt++ )
+      // No more threads than there are alphas left after the first
+      const int ntasks = qMin( nthr, nalpha - 1 );
+
+      // No event processing in this loop:  process_job() would submit further
+      // alphas before all the first ones are out
+      for ( int jt = 0; jt < ntasks; jt++ )
       {  // Submit the first tasks using available threads
          WorkPacketPc wtask;
-         calpha               = alphas[ jt + 1 ];
+         calpha = alphas[nasubm];
          US_SolveSim::Simulation sim_vals;
          sim_vals.alpha       = calpha;
          sim_vals.noisflag    = 0;
@@ -351,15 +385,14 @@ DbgLv(1) << "ASC:   jt" << jt << "alpha" << calpha;
                   this, &US_RpScan::process_job );
          wthr->start();
          nasubm++;
-DbgLv(1) << "ASC:      defined: nasubm" << nasubm;
-         qApp->processEvents();
+         DbgLv( 1 ) << "ASC:      defined: nasubm" << nasubm;
       }
 
-      // Keep testing to see if all tasks are complete
+      // Keep testing to see if all tasks are complete.  Events are processed
+      // here only:  process_job() would otherwise nest once per finished task
       while( nacomp < nalpha )
       {
-         US_Sleep::msleep( 500 );
-         qApp->processEvents();
+         qApp->processEvents( QEventLoop::WaitForMoreEvents );
       }
 
       // Once all threads are done, determine max variance,norm
@@ -369,16 +402,29 @@ DbgLv(1) << "ASC:      defined: nasubm" << nasubm;
          xnomx              = qMax( xnomx, xnorms[ ja ] );
       }
 
-      // Delete worker threads and free saved A,B matrices
-      for ( int jt = 0; jt < nthr; jt++ )
-         delete wthreads[ jt ];
+      // Delete worker threads, once finished, and free saved A,B matrices
+      for ( WorkerThreadPc* wthr : wthreads )
+      {
+         wthr->wait();
+         delete wthr;
+      }
 
+      wthreads.clear();
       sv_nnls_a.clear();
       sv_nnls_b.clear();
    }
 
-   lgv           = 0  -(int)qFloor( log10( varmx ) );
-   lgx           = -1 -(int)qFloor( log10( xnomx ) );
+   if ( refit_failed )
+   {
+      QApplication::restoreOverrideCursor();
+      stop_scan( tr( "The saved fit could not be reused for the other alphas, so the alpha scan was stopped. "
+                     "Please report this problem." ) );
+      return;
+   }
+
+   // A zero maximum (no concentrations, or a perfect fit) has no logarithm: no scaling
+   lgv           = ( varmx > 0.0 ) ? 0 - (int) qFloor( log10( varmx ) ) : 0;
+   lgx           = ( xnomx > 0.0 ) ? -1 - (int) qFloor( log10( xnomx ) ) : 0;
    vscl          = qPow( 10.0, lgv );
    xscl          = qPow( 10.0, lgx );
 DbgLv(1) << "Log-varia Log-xnorm" << lgv << lgx << "vscl xscl" << vscl << xscl;
@@ -440,6 +486,15 @@ bool US_RpScan::first_fit( double& variance, double& xnormsq, int& ncols )
       return true;
    }
 
+   QApplication::restoreOverrideCursor();
+   stop_scan( tr( "No solute of this model gives enough signal for a fit, so the alpha scan was stopped. "
+                  "Choose another model or check the data." ) );
+   return false;
+}
+
+// Stop a scan:  nothing is left to pick from, and the user is told why
+void US_RpScan::stop_scan( const QString& msg )
+{
    sv_nnls_a.clear();
    sv_nnls_b.clear();
    alphas.clear();
@@ -451,13 +506,8 @@ bool US_RpScan::first_fit( double& variance, double& xnormsq, int& ncols )
    dataPlotClear( data_plot1 );
    data_plot1->replot();
    b_progress->reset();
-   QApplication::restoreOverrideCursor();
-
-   const QString msg = tr( "No solute of this model gives enough signal for a fit, so the alpha scan was stopped. "
-                           "Choose another model or check the data." );
    le_stattext->setText( msg );
    QMessageBox::warning( this, tr( "Alpha Scan Stopped" ), msg );
-   return false;
 }
 
 // Plot the data
@@ -627,6 +677,12 @@ DbgLv(1) << "TRP:H3: x1,y1,x2,y2" << xl3p1 << yl3p1 << yl3p2 << yl3p2;
       le_selalpha->setText( QString::asprintf( "%.3f", alpha ) );
    }
 
+   else
+   { // Too few points for the elbow lines:  default the half-way alpha
+      alpha = alphas[nalpha / 2];
+      le_selalpha->setText( QString::asprintf( "%.3f", alpha ) );
+   }
+
    connect( pick, &US_PlotPicker::cMouseUp,
             this, &US_RpScan::mouse );
 
@@ -691,7 +747,8 @@ DbgLv(1) << "SCPJ: IN";
 DbgLv(1) << "SCPJ:  thrn" << thrn << "taskx" << taskx;
    double variance = wresult.sim_vals.variance;
    double xnormsq  = wresult.sim_vals.xnormsq;
-DbgLv(1) << "SCPJ:   a v x" << alphas[taskx] << variance << xnormsq;
+   refit_failed    = refit_failed || !wresult.refit_ok;
+   DbgLv( 1 ) << "SCPJ:   a v x" << alphas[taskx] << variance << xnormsq;
    varias[ taskx ] = variance;
    xnorms[ taskx ] = xnormsq;
 //   delete wthrd;
@@ -702,9 +759,8 @@ DbgLv(1) << "SCPJ:   a v x" << alphas[taskx] << variance << xnormsq;
 DbgLv(1) << "SCPJ:    astat" << astat;
 
    if ( nacomp == nalpha )
-   {  // We are done with all tasks
-      qApp->processEvents();
-DbgLv(1) << "SCPJ:    ALL-DONE";
+   { // We are done with all tasks
+      DbgLv( 1 ) << "SCPJ:    ALL-DONE";
       return;
    }
 
@@ -721,96 +777,14 @@ DbgLv(1) << "SCPJ:    ALL-DONE";
 DbgLv(1) << "SCPJ:     new subm nnls_a nnls_b" << wtask.psv_nnls_a
  << wtask.psv_nnls_b << "b size" << sv_nnls_b.size();
       wtask.csolutes.clear();
-DbgLv(1) << "SCPJ:     new subm taskx alpha" << nasubm << wtask.sim_vals.alpha;
+      DbgLv( 1 ) << "SCPJ:     new subm taskx alpha" << nasubm << wtask.sim_vals.alpha;
 
-//      WorkerThreadPc* wthr   = new WorkerThreadPc( this );
-      wthrd->disconnect();
-      WorkerThreadPc* wthr = wthrd;
-
-      wthr->define_work( wtask );
-DbgLv(1) << "SCPJ:     new subm   work defined  sv_nnls_a" << wtask.psv_nnls_b;
-//      wthr->disconnect();
-      connect( wthr, &WorkerThreadPc::work_complete,
-               this, &US_RpScan::process_job );
-      wthr->start();
+      // The signal is sent before run() returns, and start() does nothing
+      // until it has
+      wthrd->wait();
+      wthrd->define_work( wtask );
+      wthrd->start();
       nasubm++;
-DbgLv(1) << "SCPJ:     new subm   tsk started" << nasubm;
+      DbgLv( 1 ) << "SCPJ:     new subm   tsk started" << nasubm;
    }
-   qApp->processEvents();
 }
-
-void US_RpScan::apply_alpha( const double alpha, QVector< double >* psv_nnls_a,
-      QVector< double >* psv_nnls_b, const int nscans, const int npoints,
-      const int nisols, double& variance, double& xnormsq )
-{
-   int ntotal = nscans * npoints;
-   int narows = ntotal + nisols;
-   int ncsols = 0;
-   variance   = 0.0;
-   xnormsq    = 0.0;
-   QVector<double> nnls_x;
-   QVector<double> simdat;
-   nnls_x.fill( 0.0, nisols );
-   simdat.fill( 0.0, ntotal );
-   qDebug() << "AA: ns np ni na" << nscans << npoints << nisols << narows;
-
-   // Compute the X vector using NNLS
-   if ( nisols > 0 )
-   {
-      if ( US_Nnls::preserves_inputs() )
-      { // Stream A and B read-only with virtual Tikhonov rows alpha * I
-         US_Nnls::solve_tikhonov( psv_nnls_a->constData(), narows, ntotal, nisols, psv_nnls_b->constData(), nnls_x.data(), alpha );
-      }
-      else
-      { // External _BF_NNLS_ may mutate A and B: use local copies
-         int             dx     = ntotal;
-         int             dinc   = ntotal + nisols + 1;
-         QVector<double> nnls_a = *psv_nnls_a;
-         QVector<double> nnls_b = *psv_nnls_b;
-
-         for ( int cc = 0; cc < nisols; cc++ )
-         {
-            nnls_a[dx] = alpha;
-            dx += dinc;
-         }
-
-         US_Nnls::solve( nnls_a.data(), narows, narows, nisols, nnls_b.data(), nnls_x.data() );
-      }
-   }
-
-   // Construct the output solutes and the implied simulation and xnorm-sq
-   for ( int cc = 0; cc < nisols; cc++ )
-   {
-      double soluval  = nnls_x[ cc ];   // Computed concentration, this solute
-
-      if ( soluval > 0.0 )
-      {
-         xnormsq        += sq( soluval );
-         ncsols++;
-         int    aa       = cc * narows;
-
-         for ( int kk = 0; kk < ntotal; kk++ )
-         {
-            simdat[ kk ]   += ( soluval * (*psv_nnls_a)[ aa++ ] );
-         }
-      }
-   }
-
-   // Calculate the sum for the variance computation
-   for ( int kk = 0; kk < ntotal; kk++ )
-   {
-      variance       += sq( ( (*psv_nnls_b)[ kk ] - simdat[ kk ] ) );
-   }
-qDebug() << "AA:    ntotal" << ntotal << "varisum" << variance;
-
-   // Return computed variance and xnorm-sq
-   variance         /= (double)ntotal;
-qDebug() << "AA: alpha" << alpha << "vari xnsq" << variance << xnormsq
- << "ncsols" << ncsols;
-int mm = npoints / 2;
-if ( mm < psv_nnls_a->size() && mm < psv_nnls_b->size() && mm < simdat.size() )
-{
-   qDebug() << "AA: mm=" << mm << "a[m] b[m] s[m]" << ( *psv_nnls_a )[mm] << ( *psv_nnls_b )[mm] << simdat[mm];
-}
-}
-
