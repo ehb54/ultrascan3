@@ -716,6 +716,18 @@ TEST_F( US_SessionTest, APasswordLongerThanTheCacheIsKeptWhole )
    EXPECT_FALSE( s.isUnlocked() );
 }
 
+TEST_F( US_SessionTest, IsolatedUnlockNeitherReadsNorChangesTheDesktop )
+{
+   store->value = "desktop";
+   US_Session s = session();
+   s.keepUnlockInProcess( US_Session::DesktopUnlock::Ignore );
+   EXPECT_FALSE( s.isUnlocked() );
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( US_Session::Result::Ok, s.unlock( source ) );
+   EXPECT_EQ( "synthetic-master", s.masterKey() );
+   EXPECT_EQ( "desktop", store->value );
+}
+
 TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSharedCache )
 {
    US_Session s = session();
@@ -884,6 +896,31 @@ TEST( US_TerminalCredentialSourcePty, ReadsWithEchoOffAndRestoresIt )
    EXPECT_EQ( outcome, US_CredentialSource::Outcome::Provided );
    EXPECT_EQ( secret, QString( "synthetic-master" ) );
    EXPECT_TRUE( tty.echoing() ) << "echo was not restored";
+}
+
+// End of input (Ctrl+D) on an empty line cancels the prompt rather than giving an empty password.
+TEST( US_TerminalCredentialSourcePty, EndOfInputOnAnEmptyLineCancels )
+{
+   PseudoTerminal tty;
+   ASSERT_TRUE( tty.valid() );
+   termios mode{};
+   ASSERT_EQ( tcgetattr( tty.slave, &mode ), 0 );
+   ASSERT_NE( mode.c_lflag & ICANON, 0u ) << "end of input needs canonical mode";
+   const char                   end_of_input[] = { static_cast<char>( mode.c_cc[VEOF] ), '\0' };
+
+   US_TerminalCredentialSource  source( tty.slave );
+   QString                      secret  = "untouched";
+   US_CredentialSource::Outcome outcome = US_CredentialSource::Outcome::Unavailable;
+   std::thread                  reader( [&] { outcome = source.request( "Master password", 1, secret ); } );
+
+   const bool                   off = tty.waitForEchoOff();
+   tty.type( end_of_input );
+   reader.join();
+
+   EXPECT_TRUE( off ) << "echo was never turned off";
+   EXPECT_EQ( outcome, US_CredentialSource::Outcome::Cancelled );
+   EXPECT_EQ( secret, QString( "untouched" ) );
+   EXPECT_TRUE( tty.echoing() );
 }
 
 namespace

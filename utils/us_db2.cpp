@@ -41,15 +41,42 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
-MYSQL* initUtf8mb4()
+// Returns a new, unopened connection whose login handshake asks for utf8
+// (utf8mb3). A MySQL 8 client asks for utf8mb4 by a collation number MariaDB
+// servers do not know, and the server would then read the user name, and every
+// later statement, as latin1. Account names are utf8mb3 on the server, and
+// passwords are compared as bytes, so utf8 is enough for logging in.
+// useUtf8mb4 switches the connection to utf8mb4 once it is open.
+MYSQL* initConnection()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
+}
+
+// Closes the session on conn and leaves a new, unopened connection there, so
+// the caller can try to connect again.
+void resetConnection( MYSQL*& conn )
+{
+   mysql_close( conn );
+   conn = initConnection();
+}
+
+// Sets utf8mb4 on an open connection, whatever the client library or server
+// default. On failure the session is closed and conn is a new, unopened
+// connection, so the caller can try to connect again.
+bool useUtf8mb4( MYSQL*& conn, QString& error )
+{
+   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
+   {
+      return true;
+   }
+   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   resetConnection( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -68,6 +95,16 @@ extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialo
 }
 #endif
 
+#ifndef NO_DB
+namespace
+{
+QString installationName( const QString& host, const QString& dbname )
+{
+   return host.simplified().toLower() + "/" + dbname.simplified();
+}
+} // namespace
+#endif
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -75,7 +112,7 @@ US_DB2::US_DB2()
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 #endif
 }
 
@@ -88,7 +125,7 @@ US_DB2::US_DB2( const QString& masterPW )
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -142,7 +179,7 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = initUtf8mb4();
+   MYSQL* conn = initConnection();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
@@ -185,6 +222,21 @@ bool US_DB2::test_secure_connection(
 {
    error = "";
 
+   if ( connected )
+   {
+      // A second connect on an open handle would end its session
+      // db_errno stays the status of the open session's last statement
+      error = QString( "Test secure connection error: this connection is already open" );
+      err   = error;
+      return false;
+   }
+
+   // A new check starts without the last one's row and counts as failed until it logs in
+   mysql_free_result( result );
+   result   = nullptr;
+   row      = nullptr;
+   db_errno = NOT_CONNECTED;
+
    if ( ! db )
    {
       error = QString( "Test secure connection allocation error" );
@@ -215,6 +267,14 @@ bool US_DB2::test_secure_connection(
       error = QString( "Test secure connection open error\n" ) +
               mysql_error( db );
       err   = mysql_error( db );
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      err = error;
       return false;
    }
 
@@ -228,12 +288,19 @@ bool US_DB2::test_secure_connection(
 
    if ( db_errno != OK )
    {
-      error = mysql_error( db );
-      err   = error;
+      // query() has set error and db_errno to the reason; the refused session is closed
+      mysql_free_result( result );
+      result = nullptr;
+      row    = nullptr;
+      resetConnection( db );
+      err = error;
       return false;
    }
    
    next();  // Setup for calling routine to just use value()
+
+   // The stored row stays readable; the session is closed so the check can be repeated
+   resetConnection( db );
 
    return true;
 }
@@ -267,108 +334,61 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
-   QString user     = defaultDB.at( 1 );
-   QString dbname   = defaultDB.at( 2 );
-   QString host     = defaultDB.at( 3 );
-   QString cipher   = defaultDB.at( 4 );
-   QString iv       = defaultDB.at( 5 );  // Initialization vector
+   const QString password = US_Crypto::decrypt( defaultDB.at( 4 ), masterPW, defaultDB.at( 5 ) );
+   const QString own      = US_Crypto::decrypt( defaultDB.at( 7 ), masterPW, defaultDB.at( 8 ) );
 
-   QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   const bool config_status = configure_ssl( err );
-   if ( ! config_status ) {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error:\n" ) + err;
-      err = error;
-      return false;
-   }
-   try
+   return connectProfile( defaultDB, password, own, err );
+}
+
+bool US_DB2::connectProfile( const QStringList& profile,
+                             const QString&     databasePassword,
+                             const QString&     personPassword,
+                             QString&           err )
+{
+   if ( profile.size() < 10 )
    {
-      // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
-      //   multiple result sets from a single stored procedure. It is required
-      //   for any stored procedure that returns result sets.
-      QString uhost  = host.section( ":", 0, 0 ).simplified();
-      int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
-
-      connected = mysql_real_connect( db,
-                                      uhost.toUtf8().constData(),
-                                      user.toUtf8().constData(),
-                                      password.toUtf8().constData(),
-                                      dbname.toUtf8().constData(),
-                                      uport,
-                                      NULL,
-                                      CLIENT_MULTI_STATEMENTS );
+      err = "US_DB2 error: DB not configured";
    }
-
-   catch ( std::exception &e )
+   else if ( connectAuthenticated(
+                profile.at( 3 ), profile.at( 2 ), profile.at( 1 ), databasePassword, profile.at( 9 ), personPassword, err ) )
    {
-      db_errno = NOT_CONNECTED;
-      error = e.what();
-      err = "US_DB2: uncaught exception " + error;
-      return false;
-   }
-
-   db_errno = OK;
-   error = "";
-   inTransaction        = false;
-   rolledBackByDeadlock = false;
-
-   if ( ! connected )
-   {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   email  = defaultDB.at( 6 );  // Save for later
-
-   // DB Internal PW
-   cipher = defaultDB.at( 7 );
-   iv     = defaultDB.at( 8 );
-   userPW = US_Crypto::decrypt( cipher, masterPW, iv );
-   guid   = defaultDB.at( 9 );
-
-   // validate_user takes (guid, email, password), so the password goes in the
-   // first caller-argument slot and the empty email in the password slot.
-   QString q = composeQuery( "CALL", QStringList() << "validate_user" << userPW, guid, QString() );
-
-   this->query( q );
-
-   if ( db_errno != OK )
-   {
-      // The server refused the login, so there is no connection to use
-      connected = false;
-      err       = error;
-      return false;
-   }
-   
-   next();  // Setup for calling routine to just use value()
-
-   // See if email was changed in the database
-   if ( email != this->value( 1 ).toString() )
-   {
-      QList< QStringList > dbinfo = US_Settings::databases();
-
-      for ( int i = 0; i < dbinfo.size(); i++ )
+      // See if email was changed in the database
+      if ( email != profile.at( 6 ) )
       {
-         QStringList info = dbinfo.at( i );
-         
-         if ( info.at( 9 ) == guid )  // Found it
-         {
-            email = this->value( 1 ).toString();
-            info.replace( 6, email );
-            US_Settings::set_defaultDB( info );  // Update the current DB 
-            dbinfo.replace( i, info );
-            break;
-         }
-      }
+         QList<QStringList> dbinfo = US_Settings::databases();
 
-      US_Settings::set_databases( dbinfo );  // Update the full DB list
+         for ( int i = 0; i < dbinfo.size(); i++ )
+         {
+            QStringList info = dbinfo.at( i );
+
+            if ( info.at( 9 ) == guid ) // Found it
+            {
+               info.replace( 6, email );
+               US_Settings::set_defaultDB( info ); // Update the current DB
+               dbinfo.replace( i, info );
+               break;
+            }
+         }
+
+         US_Settings::set_databases( dbinfo ); // Update the full DB list
+      }
+      return true;
    }
 
-   return connected;
+   db_errno = NOT_CONNECTED;
+   error    = "US_DB2 error: could not connect\n" + err;
+   return false;
 }
 #endif
+
+bool US_DB2::loginRejected() const
+{
+#ifdef NO_DB
+   return false;
+#else
+   return connectionError == ER_ACCESS_DENIED_ERROR;
+#endif
+}
 
 #ifdef NO_DB
 bool US_DB2::connect( const QString&, const QString&, const QString&,
@@ -379,15 +399,20 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
-  if ( connected ) return true;
+   connectionError = 0;
+   if ( connected )
+   {
+      return true;
+   }
 
-  const bool config_status = configure_ssl( err );
-  if ( ! config_status ) {
-     db_errno = NOT_CONNECTED;
-     error = QString( "Connect open error:\n" ) + err;
-     err = error;
-     return false;
-  }
+   const bool config_status = configure_ssl( err );
+   if ( !config_status )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QString( "Connect open error:\n" ) + err;
+      err      = error;
+      return false;
+   }
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
@@ -421,16 +446,35 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
+      connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
-  return connected;
+   if ( !useUtf8mb4( db, error ) )
+   {
+      db_errno  = NOT_CONNECTED;
+      connected = false;
+      err       = error;
+      return false;
+   }
+
+   reached = installationName( host, dbname );
+
+   return connected;
 }
 #endif
 
 #ifdef NO_DB
+bool US_DB2::connectProfile( const QStringList&, const QString&, const QString&, QString& err )
+{
+   err = "Database support is disabled";
+   return false;
+}
+
 bool US_DB2::connectAuthenticated( const QString&,
                                    const QString&,
                                    const QString&,
@@ -465,6 +509,7 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -1359,8 +1404,28 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
-   db_errno = atoi( row[ 0 ] );
+   row      = result ? mysql_fetch_row( result ) : nullptr;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
+   db_errno         = atoi( row[0] );
+   const int status = db_errno;
+   // The call ran, so the text of an earlier failure no longer applies
+   error.clear();
 
    mysql_free_result( result );
    result = NULL;
@@ -1379,9 +1444,18 @@ int US_DB2::readBlobFromDB( const QString& filename,
    if ( next == 0 )
    {
       result = mysql_store_result( db );
+      row    = result ? mysql_fetch_row( result ) : nullptr;
+      if ( result && !row )
+      {
+         // An empty data set holds nothing to convert
+         mysql_free_result( result );
+         result = nullptr;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
@@ -1417,6 +1491,23 @@ int US_DB2::readBlobFromDB( const QString& filename,
          error = transactionLostText;
       }
       return db_errno;
+   }
+
+   if ( status != OK )
+   {
+      // A refusing procedure sends only its status and records the reason
+      rawQuery( "SELECT last_error()" );
+      if ( this->next() )
+      {
+         error = value( 0 ).toString();
+      }
+      drainResults();
+      db_errno = status;
+   }
+   else if ( db_errno == OK && !have_data )
+   {
+      error    = QString( "readBlob: " ) + procedure + " returned no data";
+      db_errno = NOROWS;
    }
 
    if ( have_data )

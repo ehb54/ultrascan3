@@ -591,7 +591,7 @@ void US_MPI_Analysis::mutate_dgene( DGene& dg )
 }
 
 // Cross-mutate a pair of discrete GA Genes
-void US_MPI_Analysis::cross_dgene( DGene& dg, QList<DGene> dglist )
+void US_MPI_Analysis::cross_dgene( DGene& dg, const QList<DGene>& dglist )
 {
    // Get the crossing gene according to an exponential distribution
    const int gndx   = e_random();
@@ -1126,17 +1126,19 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
 
    US_DataIO::RawData* sdata = &sim_vals.sim_data;
    US_DataIO::RawData* resid = &sim_vals.residuals;
-   int jscan       = 0;
+
+   // Global-fit data are divided by each dataset's total concentration, while
+   // the model's concentrations are in OD at the average of those totals
+   const double        avg_conc = is_global_fit ? average_concentration() : 1.0;
 
    // Compute simulations for all data sets with the given model
    for ( int ee = offset; ee < lim_offs; ee++ )
    {
       US_Model               model;
-      US_Math2::SolutionData sd;
+      US_Math2::SolutionData sd{};
       US_SolveSim::DataSet*  dset   = data_sets[ ee ];
       US_DataIO::EditedData* edata  = &dset->run_data;
       US_DataIO::RawData     simdat;
-      const int              nscans = edata->scanCount();
 
       // Initialize simulation data with experiment's grid
       US_AstfemMath::initSimData( simdat, *edata, 0.0 );
@@ -1160,6 +1162,10 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
 
          model.components[ cc ].s  /= sd.s20w_correction;
          model.components[ cc ].D  /= sd.D20w_correction;
+      }
+      if ( is_global_fit )
+      { // Simulate at this dataset's loading
+         scale_concentrations( model, concentrations[ee] / avg_conc );
       }
       if ( group_rank < 2 && dbg_level > 0 )
       {
@@ -1198,23 +1204,31 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
          astfvm.calculate( simdat );
       }
 
+      if ( is_global_fit )
+      { // Normalize the simulation as the data were
+         for ( int ss = 0; ss < simdat.scanCount(); ss++ )
+         {
+            for ( int rr = 0; rr < simdat.pointCount(); rr++ )
+            {
+               simdat.setValue( ss, rr, simdat.value( ss, rr ) / concentrations[ee] );
+            }
+         }
+      }
+
       // Save simulation for this data set
       if ( ee == offset )
       {  // Initialize simulation data with (first) sim data
-         *sdata          = simdat;
-         jscan          += nscans;
+         *sdata = simdat;
       }
       else
       {  // Append sim_data for second and subsequent data set
-         for ( int ss = 0; ss < nscans; ss++ )
-         {
-            sdata->scanData[ jscan++ ] = simdat.scanData[ ss ];
-         }
+         sdata->scanData << simdat.scanData;
       }
    }
 
    int ks          = 0;
    double variance = 0.0;
+   sim_vals.variances.resize( data_sets.size() );
 
    // Compute overall residual and variance
    for ( int ee = 0; ee < lim_offs; ee++ )
@@ -1223,6 +1237,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       US_DataIO::EditedData* edata  = &dset->run_data;
       const int              npoints = dset->run_data.pointCount();
       const int              nscans  = dset->run_data.scanCount();
+      double                 dsvari  = 0.0;
 
       for ( int ss = 0; ss < nscans; ss++, ks++ )
       {
@@ -1232,10 +1247,13 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
          {
             const double resval = edata->value( ss, rr ) - sdata->value( ks, rr );
             variance       += sq( resval );
+            dsvari += sq( resval );
 
             resid->setValue( ks, rr, resval );
          }
       }
+
+      sim_vals.variances[ee] = dsvari / (double) ( nscans * npoints );
    }
 
    sim_vals.variance = variance / (double)total_points;

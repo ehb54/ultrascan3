@@ -4,6 +4,7 @@
 #include "archive.h"
 
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <cerrno>
 
 namespace
@@ -23,10 +24,11 @@ la_ssize_t write_to_file( struct archive* archive, void* client_data, const void
 } // namespace
 
 bool US_Archive::extract(const QString& filename, const QString& path, QStringList* file_list) {
-
-    if ( file_list != nullptr ) {
-        file_list->clear();
-    }
+   error.clear();
+   if ( file_list != nullptr )
+   {
+      file_list->clear();
+   }
     QStringList file_list_in;
     QDir dir;
     QFileInfo fino(filename);
@@ -54,6 +56,10 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
     archive_read_support_format_all(archive);    // Enable support for all formats
     archive_read_support_filter_all(archive);    // Enable support for all compression filters
 
+    // Every entry must resolve to the target folder or a path inside it
+    const QString root   = QDir::cleanPath( dir.absolutePath() );
+    const QString prefix = root.endsWith( '/' ) ? root : root + '/';
+
     int result;
     // Open archive file
     result = archive_read_open_filename(archive, filename.toUtf8().constData(), 10240);
@@ -65,68 +71,153 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
         return false;
     }
 
-    // Loop into the archive file as far as it has files
-    while (archive_read_next_header(archive, &entry) == ARCHIVE_OK) {
-        // Get the relative path of entry
-        QString entry_path = QObject::tr("%1").arg(archive_entry_pathname(entry));
-        QFileInfo target(dir.absoluteFilePath(entry_path));
+    // An entry that cannot be written completely leaves the target as it was
+    auto fail_write = [&]( QSaveFile& file )
+    {
+       error = QObject::tr( "US_Archive: Error: Failed to write file: %1: %2" ).arg( file.fileName(), file.errorString() );
+       file.cancelWriting();
+       archive_read_close( archive );
+       archive_read_free( archive );
+       return false;
+    };
 
-        // mode_t entry_type = archive_entry_mode(entry);
-        // entry_type = entry_type & AE_IFMT;
-        auto entry_type = archive_entry_filetype(entry);
-        //If the entry is a directory, make its absolute path
-        //If the entry is a file, make its parent's absolute path
-        if (entry_type == AE_IFDIR) {
-            if (! dir.mkpath(target.absoluteFilePath())) {
-                error = "US_Archive: Error: Failed to make path: " + target.absoluteFilePath();
-                archive_read_close(archive);
-                archive_read_free(archive);
-                return false;
-            }
-            // emit itemExtracted(entry_path, target.absoluteFilePath());
-        } else if (entry_type == AE_IFREG) {
-            if (! dir.mkpath(target.absolutePath())) {
-                error = "US_Archive: Error: Failed to make path: " + target.absolutePath();
-                archive_read_close(archive);
-                archive_read_free(archive);
-                return false;
-            }
+    // Loop into the archive file as far as it has files.  ARCHIVE_EOF ends a
+    // complete archive; any other stop is an error such as a truncated file.
+    while ( ( result = archive_read_next_header( archive, &entry ) ) == ARCHIVE_OK || result == ARCHIVE_WARN )
+    {
+       // Get the relative path of entry
+       QString       entry_path  = QObject::tr( "%1" ).arg( archive_entry_pathname( entry ) );
+       const QString target_path = QDir::cleanPath( dir.absoluteFilePath( entry_path ) );
+       // An absolute name or one that climbs out with ".." is refused, so
+       // nothing is written outside the target folder
+       if ( target_path != root && !target_path.startsWith( prefix ) )
+       {
+          error = "US_Archive: Error: Entry is outside the target folder: " + entry_path;
+          archive_read_close( archive );
+          archive_read_free( archive );
+          return false;
+       }
+       QFileInfo target( target_path );
 
-            QFile file(target.absoluteFilePath());
-            // An existing file must be writable to be replaced, and readable afterwards
-            if ( file.exists() )
-            {
-               file.setPermissions( file.permissions() | QFileDevice::ReadOwner | QFileDevice::WriteOwner );
-            }
-            if (file.open(QIODevice::WriteOnly)) {
-                QDataStream dstream(&file);
-                const void *buff;
-                size_t size;
-                int64_t offset;
-                //Read data blocks with a buffer to write them in a file
-                while (archive_read_data_block(archive, &buff, &size, &offset) == ARCHIVE_OK) {
-                    size_t size_o = static_cast<size_t>(dstream.writeRawData(static_cast<const char*>(buff),
-                                                                             static_cast<qint64>(size)));
-                    if (size != size_o) {
-                        error = "US_Archive: Error: Failed to write data blocks: " + target.absolutePath();
-                        file.close();
-                        archive_read_close(archive);
-                        archive_read_free(archive);
-                        return false;
-                    }
+       // mode_t entry_type = archive_entry_mode(entry);
+       // entry_type = entry_type & AE_IFMT;
+       auto      entry_type = archive_entry_filetype( entry );
+       //If the entry is a directory, make its absolute path
+       //If the entry is a file, make its parent's absolute path
+       if ( entry_type == AE_IFDIR )
+       {
+          if ( !dir.mkpath( target.absoluteFilePath() ) )
+          {
+             error = "US_Archive: Error: Failed to make path: " + target.absoluteFilePath();
+             archive_read_close( archive );
+             archive_read_free( archive );
+             return false;
+          }
+          // emit itemExtracted(entry_path, target.absoluteFilePath());
+       }
+       else if ( entry_type == AE_IFREG )
+       {
+          if ( !dir.mkpath( target.absolutePath() ) )
+          {
+             error = "US_Archive: Error: Failed to make path: " + target.absolutePath();
+             archive_read_close( archive );
+             archive_read_free( archive );
+             return false;
+          }
+
+          // The entry is written to a temporary file that replaces the target on commit
+          QSaveFile                      file( target.absoluteFilePath() );
+          const bool                     existed  = target.exists();
+          // The user flags say what this process may do, which for root is more than the owner's rights
+          const QFileDevice::Permissions previous = ( existed ? target.permissions() : QFileDevice::Permissions() ) &
+                                                    ~( QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser );
+          // QSaveFile refuses to open, and Windows to replace, an existing file the owner cannot write
+          const bool relaxed = existed && !previous.testFlag( QFileDevice::WriteOwner );
+          if ( relaxed )
+          {
+             QFile::setPermissions( target.absoluteFilePath(), previous | QFileDevice::WriteOwner );
+          }
+          // A target that is not replaced gets its permissions back
+          auto restore = qScopeGuard(
+             [&]
+             {
+                if ( relaxed )
+                {
+                   QFile::setPermissions( target.absoluteFilePath(), previous );
                 }
-                file.close();
-                emit itemExtracted(entry_path, target.absoluteFilePath());
-                file_list_in << target.absoluteFilePath();
-            } else {
-                error = "US_Archive: Error: Failed to open file: " + target.absolutePath();
-                archive_read_close(archive);
-                archive_read_free(archive);
+             } );
+          const bool opened = file.open( QIODevice::WriteOnly );
+          if ( opened )
+          {
+             // A replaced file keeps its permissions and is readable and writable afterwards
+             if ( existed )
+             {
+                file.setPermissions( previous | QFileDevice::ReadOwner | QFileDevice::WriteOwner );
+             }
+             const void* buff;
+             size_t      size;
+             int64_t     offset;
+             //Read data blocks with a buffer to write them in a file
+             while ( ( result = archive_read_data_block( archive, &buff, &size, &offset ) ) == ARCHIVE_OK ||
+                     result == ARCHIVE_WARN )
+             {
+                if ( file.write( static_cast<const char*>( buff ), static_cast<qint64>( size ) ) != static_cast<qint64>( size ) )
+                {
+                   return fail_write( file );
+                }
+             }
+             // Small entries are written only here, so a full disk shows only here
+             if ( !file.flush() )
+             {
+                return fail_write( file );
+             }
+             // Any result other than ARCHIVE_EOF leaves the target as it was
+             if ( result != ARCHIVE_EOF )
+             {
+                error = QObject::tr( "US_Archive: Error: Failed to read %1 from %2: %3" )
+                           .arg( entry_path, filename, QString::fromUtf8( archive_error_string( archive ) ) );
+                file.cancelWriting();
+                archive_read_close( archive );
+                archive_read_free( archive );
                 return false;
-            }
-        }
-        // Skip the current entry data blocks
-        archive_read_data_skip(archive);
+             }
+             if ( !file.commit() )
+             {
+                return fail_write( file );
+             }
+             restore.dismiss();
+             emit itemExtracted( entry_path, target.absoluteFilePath() );
+             file_list_in << target.absoluteFilePath();
+          }
+          else
+          {
+             error = QObject::tr( "US_Archive: Error: Failed to open file: %1: %2" )
+                        .arg( target.absoluteFilePath(), file.errorString() );
+             archive_read_close( archive );
+             archive_read_free( archive );
+             return false;
+          }
+       }
+       // Skip the current entry data blocks
+       archive_read_data_skip( archive );
+    }
+
+    if ( result != ARCHIVE_EOF )
+    {
+       error = QObject::tr( "US_Archive: Error: Failed to read %1: %2" )
+                  .arg( filename, QString::fromUtf8( archive_error_string( archive ) ) );
+       archive_read_close( archive );
+       archive_read_free( archive );
+       return false;
+    }
+
+    // libarchive reads a zero-byte file as a complete archive without entries
+    if ( archive_format( archive ) == ARCHIVE_FORMAT_EMPTY )
+    {
+       error = QObject::tr( "US_Archive: Error: The archive is an empty file: %1" ).arg( filename );
+       archive_read_close( archive );
+       archive_read_free( archive );
+       return false;
     }
 
     archive_read_close(archive);
@@ -229,10 +320,25 @@ bool US_Archive::compress(const QStringList& list, QString& filename) {
     // Create archive file
     result = archive_write_open_filename(archive, filename.toUtf8().constData());
     if (result != ARCHIVE_OK) {
-        error = QObject::tr("US_Archive: Error: Failed to create archive file: %1").arg(archive_error_string(archive));
-        archive_write_free(archive);
-        return false;
+       error = QObject::tr( "US_Archive: Error: Failed to create archive file: %1: %2" )
+                  .arg( filename, QString::fromUtf8( archive_error_string( archive ) ) );
+       archive_write_free( archive );
+       return false;
     }
+
+    // A failed write leaves an incomplete archive: report it by name and remove it.
+    // Only a regular file is removed, so a device target such as /dev/null stays.
+    auto fail_write = [&]( const QString& what )
+    {
+       error = QObject::tr( "US_Archive: Error: Failed to write archive file: %1: %2: %3" )
+                  .arg( filename, what, QString::fromUtf8( archive_error_string( archive ) ) );
+       archive_write_free( archive );
+       if ( QFileInfo( filename ).isFile() )
+       {
+          QFile::remove( filename );
+       }
+       return false;
+    };
 
     // Loop to add all files to the archive file
     for (int ii = 0; ii < absolute_paths.size(); ii++) {
@@ -241,34 +347,65 @@ bool US_Archive::compress(const QStringList& list, QString& filename) {
         struct archive_entry *entry;
         QFile file(absolute);
 
-        if (!file.open(QIODevice::ReadOnly)) {
-            error = "US_Archive: Error: Failed to open file: " + absolute;
-            archive_write_close(archive);
-            archive_write_free(archive);
-            return false;
+        if ( !file.open( QIODevice::ReadOnly ) )
+        {
+           archive_write_close( archive );
+           archive_write_free( archive );
+           if ( QFileInfo( filename ).isFile() )
+           {
+              QFile::remove( filename );
+           }
+           error = "US_Archive: Error: Failed to open file: " + absolute;
+           return false;
         }
 
         // Write the file header
+        const qint64 file_size    = file.size();
+        QByteArray   file_content = file.readAll();
+        // readAll() returns what it got before an error, so check that it got
+        // everything: callers delete the originals once they are archived
+        if ( file.error() != QFileDevice::NoError || file_content.size() < file_size )
+        {
+           const QString reason = file.errorString();
+           archive_write_close( archive );
+           archive_write_free( archive );
+           if ( QFileInfo( filename ).isFile() )
+           {
+              QFile::remove( filename );
+           }
+           error = QObject::tr( "US_Archive: Error: Failed to read file: %1: %2" ).arg( absolute, reason );
+           return false;
+        }
+        file.close();
         entry = archive_entry_new();
         archive_entry_set_pathname(entry, relative.toUtf8().constData());
-        archive_entry_set_size(entry, file.size());
+        archive_entry_set_size( entry, file_content.size() );
         archive_entry_set_filetype(entry, AE_IFREG);
         archive_entry_set_perm(entry, 0644);
-        archive_write_header(archive, entry);
+        result = archive_write_header( archive, entry );
+        archive_entry_free( entry );
+        // ARCHIVE_WARN still writes the entry; anything lower does not.
+        if ( result < ARCHIVE_WARN )
+        {
+           return fail_write( relative );
+        }
 
         // Write the file content
-        QByteArray file_content = file.readAll();
-        archive_write_data(archive, file_content.data(), file_content.size());
-
-        // Free the entry
-        archive_entry_free(entry);
-        file.close();
+        if ( archive_write_data( archive, file_content.constData(), file_content.size() ) != file_content.size() )
+        {
+           return fail_write( relative );
+        }
 
         // emit signal
         emit itemAdded(relative, absolute);
     }
 
-    archive_write_close(archive);
+    // Closing flushes the buffered last blocks, so a full disk often shows only here.
+    result = archive_write_close( archive );
+    if ( result < ARCHIVE_WARN )
+    {
+       return fail_write( QObject::tr( "close" ) );
+    }
     archive_write_free(archive);
     return true;
 }

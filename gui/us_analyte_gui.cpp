@@ -9,6 +9,7 @@
 #include "us_gui_settings.h"
 #include "us_investigator.h"
 #include "us_math2.h"
+#include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
 #include "us_util.h"
@@ -2059,8 +2060,8 @@ void US_AnalyteMgrNew::update_nucleotide( void )
    const double mw_C = 289.184;
    const double mw_G = 329.208;
    const double mw_T = 304.196;
-   const double mw_U = 274.170;
-   
+   const double mw_U = 290.169; // Deoxyuridylate residue. RNA adds one oxygen below.
+
    if ( isDNA )
    {
       if ( analyte->doubleStranded )
@@ -2135,8 +2136,11 @@ void US_AnalyteMgrNew::update_nucleotide( void )
    }
    else // we have phosphate
    {
-      MW += 94.87;
-      if ( analyte->doubleStranded ) MW += 94.87;
+      MW += 94.97;
+      if ( analyte->doubleStranded )
+      {
+         MW += 94.97;
+      }
    }
 
    if ( analyte->_5prime )
@@ -3101,8 +3105,10 @@ US_AnalyteMgrSettings::US_AnalyteMgrSettings( int *invID, int *select_db_disk )
    QPushButton* pb_investigator = us_pushbutton( tr( "Select Investigator" ) );
    QPushButton* pb_help         = us_pushbutton( tr( "Help" ) );
 
-   if ( US_Settings::us_inv_level() < 3 )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
+   {
       pb_investigator->setEnabled( false );
+   }
 
    QString number  = ( (*personID) > 0 )
       ? QString::number( US_Settings::us_inv_ID() ) + ": "

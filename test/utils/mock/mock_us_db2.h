@@ -55,6 +55,7 @@ public:
     MOCK_METHOD(bool, next, (), (override));
     MOCK_METHOD(QVariant, value, (unsigned index), (override));
     MOCK_METHOD(bool, isConnected, (), (override));
+    MOCK_METHOD( QString, instance, (), ( const, override ) );
     MOCK_METHOD(int, numRows, (), (override));
 
     // Error handling methods
@@ -113,10 +114,5 @@ public:
         return mock;
     }
 };
-
-// Additional aliases used by test files
-using MockDB = US_DB2_Mock;
-using NiceMockDB = ::testing::NiceMock<US_DB2_Mock>;
-using StrictMockDB = ::testing::StrictMock<US_DB2_Mock>;
 
 #endif // US_DB2_MOCK_H

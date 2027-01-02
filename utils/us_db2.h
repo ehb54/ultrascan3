@@ -57,7 +57,10 @@ public:
 
     /*! \brief Provides a quick test of database connectivity
         over an SSL connection. The database is merely opened and
-        then immediately closed.
+        then immediately closed, so the check can be repeated; on
+        success value() reads the row validate_user returned. An
+        object that is already connected refuses the check and keeps
+        its session.
 
         \param host     The name of the host of the database server.
         \param dbname   The name of the database to access.
@@ -71,6 +74,9 @@ public:
                                  const QString& user, const QString& password,
                                  const QString& email, const QString& pw,
                                  QString& err ) override;
+
+    //! Whether the database server rejected the most recent connection credentials.
+    bool                         loginRejected() const;
 
     /*! \brief Connects to a database using the currently defined database
         stored by US_Config and \ref US_Settings. This constructor
@@ -125,6 +131,12 @@ public:
                                                        const QString& personGUID,
                                                        const QString& personPassword,
                                                        QString&       err );
+
+    //! \brief Connect to a database entry with its passwords already in hand,
+    //! as US_Settings::defaultDB() gives the entry. An email changed in the
+    //! database is saved back to the entry. A failure leaves the connection
+    //! reporting NOT_CONNECTED and why.
+    bool connectProfile( const QStringList& profile, const QString& databasePassword, const QString& personPassword, QString& err );
 
     //! Transaction error formats; %1 is the refused operation or the server's error text.
     static constexpr const char* transactionOpenMessage = "%1: a transaction is already open";
@@ -234,6 +246,12 @@ public:
         or returns FALSE otherwise.
     */
     bool isConnected() override;
+
+    //! \brief The server and database a connect call reached.
+    QString                      instance() const override
+    {
+       return reached;
+    }
 
     /*! \brief Returns the number of rows returned in the current result
         set.
@@ -374,7 +392,10 @@ public:
     static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
 
  private:
-    bool       connected            = false;
+    unsigned int connectionError = 0;
+    bool         connected       = false;
+    //! What instance() returns.
+    QString      reached;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;
