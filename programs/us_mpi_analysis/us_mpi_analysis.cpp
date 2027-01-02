@@ -1,15 +1,20 @@
 #include "us_mpi_analysis.h"
-#include "us_math2.h"
-#include "us_astfem_math.h"
+
 #include "us_archive.h"
+#include "us_astfem_math.h"
+#include "us_math2.h"
 #include "us_memory.h"
+#include "us_revision.h"
+#include "us_settings.h"
 #include "us_sleep.h"
 #include "us_util.h"
-#include "us_settings.h"
-#include "us_revision.h"
+#include <numeric>
 
 #include <QtCore/QString>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <memory>
 #include <mpi.h>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -124,6 +129,8 @@ US_MPI_Analysis::US_MPI_Analysis( int nargs, QStringList& cmdargs ) : QObject()
    concentrations.clear();
 
    data_sets.clear();
+   data_sets_bfgs.clear();
+   data_sets_csDs.clear();
    buckets.clear();
    maxods.clear();
 
@@ -178,6 +185,10 @@ US_MPI_Analysis::US_MPI_Analysis( int nargs, QStringList& cmdargs ) : QObject()
    {
       DbgLv( 0 ) << "Random seed from the time:" << deme_seed;
    }
+
+   MPI_Barrier( MPI_COMM_WORLD );
+   calculate_cosed();
+   MPI_Barrier( MPI_COMM_WORLD );
 
    if ( mgroup_count < 2 )
    {
@@ -643,6 +654,19 @@ void US_MPI_Analysis::set_fit_controls( void )
       abort_all( "Global fit is not compatible with noise computation" );
    }
 
+   if ( analysis_type.startsWith( "GA" ) || analysis_type.startsWith( "DMGA" ) )
+   {
+      for ( int ee = 0; ee < data_sets.size(); ee++ )
+      {
+         if ( !data_sets[ee]->solution_rec.buffer.cosed_component.isEmpty() )
+         {
+            abort_all( QString( "Dataset %1: co-sedimenting buffer components are not supported for %2 analysis" )
+                          .arg( ee + 1 )
+                          .arg( analysis_type ) );
+         }
+      }
+   }
+
    // Calculate meniscus values
    meniscus_values.resize( meniscus_points );
 
@@ -803,7 +827,29 @@ void US_MPI_Analysis::prepare_datasets( bool& redo_ss, int& ntmsf_ne, int& ntmsf
       ds->simparams.bottom_position   = ds->centerpiece_bottom;
       // Same bottom as the workers:  edited, else stretched centerpiece
       ds->simparams.bottom            = dataset_bottom( ee );
-      ds->simparams.band_forming      = ds->simparams.band_volume != 0.0;
+      // Without a band volume there is no band, as in a standard cell
+      if ( ds->simparams.band_volume <= 0.0 )
+      {
+         ds->simparams.band_volume  = 0.0;
+         ds->simparams.band_forming = false;
+      }
+      else
+      {
+         ds->simparams.band_forming = true;
+      }
+      // The solver and the co-sedimenting gradient work at the temperature of the experiment
+      ds->simparams.temperature = ds->temperature;
+      if ( !ds->solution_rec.buffer.cosed_component.isEmpty() && ( ds->simparams.meshType != US_SimulationParameters::ASTFVM ||
+                                                                   ds->simparams.gridType != US_SimulationParameters::MOVING ) )
+      {
+         if ( my_rank == 0 )
+         {
+            DbgLv( 0 ) << "Dataset" << ee + 1 << "has co-sedimenting buffer components: forcing ASTFVM + MOVING mesh (was meshType"
+                       << ds->simparams.meshType << "gridType" << ds->simparams.gridType << ")";
+         }
+         ds->simparams.meshType = US_SimulationParameters::ASTFVM;
+         ds->simparams.gridType = US_SimulationParameters::MOVING;
+      }
       US_SolveSim::DataSet*  ds0      = data_sets[ 0 ];
 
       // If we have a timestate file set, add to simparams
@@ -1751,6 +1797,245 @@ void US_MPI_Analysis::free_node_comm( void )
    {
       MPI_Comm_free( &node_comm );
    }
+
+   free_cosed_data();
+}
+
+US_MPI_Analysis::~US_MPI_Analysis()
+{
+   free_cosed_data();
+}
+
+void US_MPI_Analysis::free_cosed_data()
+{
+   data_sets_csDs.clear();
+   data_sets_bfgs.clear();
+   max_cached_tables = 8;
+}
+
+void US_MPI_Analysis::calculate_cosed()
+{
+   free_cosed_data();
+
+   QString local_error;
+
+   for ( int ee = 0; ee < data_sets.size() && local_error.isEmpty(); ee++ )
+   {
+      DATASET*               dset  = data_sets[ee];
+      US_DataIO::EditedData& edata = dset->run_data;
+      const US_Buffer&       buf   = dset->solution_rec.buffer;
+
+      if ( buf.cosed_component.isEmpty() || dset->simparams.meshType != US_SimulationParameters::ASTFVM || edata.scanCount() == 0 ||
+           edata.pointCount() < 2 )
+      {
+         continue;
+      }
+
+      const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( buf.cosed_component );
+
+      // Co-diffusing components alone need no table, and data sets alike share one
+      if ( !( part.is_valid && part.sed_comps.isEmpty() ) && cached_cosed_data( ee ) == nullptr )
+      {
+         US_DataIO::RawData raw_data;
+         US_AstfemMath::initSimData( raw_data, edata, 0.0 );
+
+         QString                                   error;
+         std::unique_ptr<US_LammAstfvm::CosedData> csD =
+            US_LammAstfvm::CosedData::create( dset->model, dset->simparams, &raw_data, buf, &error );
+         if ( !error.isEmpty() )
+         {
+            local_error = QString( "Dataset %1: %2" ).arg( ee + 1 ).arg( error );
+            break;
+         }
+         if ( csD != nullptr )
+         {
+            keep_cosed_data( std::move( csD ), ee );
+         }
+      }
+
+      if ( part.needs_codiff() )
+      {
+         if ( edata.scanCount() > 1 && bfg_for( ee ) == nullptr )
+         {
+            local_error = QString( "Dataset %1: could not build co-diffusing band-forming gradient (check band_volume, "
+                                   "centerpiece pathlength/angle, and scan temperatures)" )
+                             .arg( ee + 1 );
+            break;
+         }
+      }
+   }
+
+   // Every rank computes the same tables, but one failing alone must not leave the others waiting
+   abort_if_any( local_error );
+}
+
+US_Math_BF::Band_Forming_Gradient* US_MPI_Analysis::bfg_for( int ds_index )
+{
+   if ( ds_index < 0 || ds_index >= data_sets.size() )
+   {
+      return nullptr;
+   }
+
+   DATASET*                       dset = data_sets[ds_index];
+   const US_SimulationParameters& sp   = dset->simparams;
+   if ( sp.meshType != US_SimulationParameters::ASTFVM )
+   {
+      return nullptr;
+   }
+
+   QList<US_CosedComponent> comps = dset->solution_rec.buffer.cosed_component;
+   if ( comps.isEmpty() || !US_Math_BF::partition_cosed_components( comps ).needs_codiff() )
+   {
+      return nullptr;
+   }
+
+   US_DataIO::EditedData& edata = dset->run_data;
+   if ( edata.scanCount() == 0 || edata.pointCount() < 2 )
+   {
+      return nullptr;
+   }
+
+   // A gradient table holds for one temperature history, not only for one mean
+   QVector<double> scan_temps;
+   QVector<double> scan_times;
+   for ( const US_DataIO::Scan& scan : std::as_const( edata.scanData ) )
+   {
+      if ( !std::isfinite( scan.temperature ) || !std::isfinite( scan.seconds ) )
+      {
+         return nullptr;
+      }
+      scan_temps << scan.temperature;
+      scan_times << scan.seconds;
+   }
+
+   const auto same_values = []( const QVector<double>& aa, const QVector<double>& bb )
+   {
+      return std::equal( aa.constBegin(),
+                         aa.constEnd(),
+                         bb.constBegin(),
+                         bb.constEnd(),
+                         []( double va, double vb )
+                         { return std::isfinite( va ) && std::isfinite( vb ) && std::abs( va - vb ) <= 1.0e-6; } );
+   };
+
+   const int auc_last_sec = static_cast<int>( std::ceil( edata.scanData.constLast().seconds ) );
+
+   for ( int ii = static_cast<int>( data_sets_bfgs.size() ) - 1; ii >= 0; ii-- )
+   {
+      CachedBfg& entry = *data_sets_bfgs[ii];
+      if ( qAbs( entry.bfg.simparms.temperature - sp.temperature ) <= 1.0e-6 && same_values( entry.scan_temps, scan_temps ) &&
+           same_values( entry.scan_times, scan_times ) &&
+           entry.bfg.is_suitable( sp.meniscus, sp.bottom, sp.band_volume, sp.cp_pathlen, sp.cp_angle, comps, auc_last_sec ) )
+      {
+         std::rotate( data_sets_bfgs.begin() + ii, data_sets_bfgs.begin() + ii + 1, data_sets_bfgs.end() );
+         return &data_sets_bfgs.back()->bfg;
+      }
+   }
+
+   US_Math_BF::Band_Forming_Gradient bfg( sp.meniscus, sp.bottom, sp.band_volume, comps, sp.cp_pathlen, sp.cp_angle );
+   if ( bfg.is_empty || !bfg.needs_gradient() )
+   {
+      return nullptr;
+   }
+
+   if ( bfg.needs_eigenvalues() )
+   {
+      bfg.get_eigenvalues();
+   }
+
+   US_DataIO::RawData raw_data;
+   US_AstfemMath::initSimData( raw_data, edata, 0.0 );
+   if ( !bfg.calculate_gradient( sp, &raw_data ) )
+   {
+      return nullptr;
+   }
+
+   while ( static_cast<int>( data_sets_bfgs.size() ) >= max_cached_tables )
+   {
+      data_sets_bfgs.erase( data_sets_bfgs.begin() );
+   }
+
+   data_sets_bfgs.push_back( std::make_unique<CachedBfg>( CachedBfg{ bfg, scan_temps, scan_times } ) );
+   return &data_sets_bfgs.back()->bfg;
+}
+
+// The co-sedimentation data for a data set, or nullptr if it has none.  Ranks
+//  miss independently: nothing collective here
+US_LammAstfvm::CosedData* US_MPI_Analysis::cosed_data_for( int ee )
+{
+   if ( ee < 0 || ee >= data_sets.size() )
+   {
+      return nullptr;
+   }
+
+   DATASET*         dset = data_sets[ee];
+   const US_Buffer& buf  = dset->solution_rec.buffer;
+   if ( dset->simparams.meshType != US_SimulationParameters::ASTFVM || buf.cosed_component.isEmpty() ||
+        dset->run_data.scanCount() == 0 || dset->run_data.pointCount() < 2 )
+   {
+      return nullptr;
+   }
+
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( buf.cosed_component );
+   if ( !part.is_valid || part.sed_comps.isEmpty() )
+   {
+      return nullptr;
+   }
+
+   US_LammAstfvm::CosedData* cached = cached_cosed_data( ee );
+   if ( cached != nullptr )
+   {
+      return cached;
+   }
+
+   US_DataIO::RawData raw_data;
+   US_AstfemMath::initSimData( raw_data, dset->run_data, 0.0 );
+
+   QString                                   error;
+   std::unique_ptr<US_LammAstfvm::CosedData> csD =
+      US_LammAstfvm::CosedData::create( dset->model, dset->simparams, &raw_data, buf, &error );
+   if ( csD == nullptr || csD->is_empty )
+   {
+      DbgLv( 1 ) << "CosedData not built for dataset" << ee + 1 << error;
+      return nullptr;
+   }
+
+   return keep_cosed_data( std::move( csD ), ee );
+}
+
+// The most recently used cached table suiting a data set, or nullptr
+US_LammAstfvm::CosedData* US_MPI_Analysis::cached_cosed_data( int ee )
+{
+   const DATASET* dset  = data_sets[ee];
+   const double   t_end = !dset->run_data.scanData.isEmpty() ? dset->run_data.scanData.constLast().seconds : 0.0;
+
+   for ( int ii = static_cast<int>( data_sets_csDs.size() ) - 1; ii >= 0; ii-- )
+   {
+      const US_LammAstfvm::CosedData* csD = data_sets_csDs[ii].get();
+
+      if ( !csD->is_empty && csD->is_suitable( dset->simparams, dset->solution_rec.buffer, t_end ) )
+      {
+         std::rotate( data_sets_csDs.begin() + ii, data_sets_csDs.begin() + ii + 1, data_sets_csDs.end() );
+         return data_sets_csDs.back().get();
+      }
+   }
+
+   return nullptr;
+}
+
+// Cache a table built for a data set, dropping the least recently used one
+US_LammAstfvm::CosedData* US_MPI_Analysis::keep_cosed_data( std::unique_ptr<US_LammAstfvm::CosedData> csD, int ee_build )
+{
+   const US_SimulationParameters& sp = data_sets[ee_build]->simparams;
+   DbgLv( 1 ) << "CosedData built for dataset" << ee_build + 1 << "meniscus" << sp.meniscus << "bottom" << sp.bottom;
+
+   if ( static_cast<int>( data_sets_csDs.size() ) >= max_cached_tables )
+   {
+      data_sets_csDs.erase( data_sets_csDs.begin() );
+   }
+
+   data_sets_csDs.push_back( std::move( csD ) );
+   return data_sets_csDs.back().get();
 }
 
 // Main function  (single master group)
@@ -1966,6 +2251,7 @@ void US_MPI_Analysis::abort( const QString& message, int error )
       rank_socket.writeDatagram( msg, server, port );
    }
 
+   free_cosed_data();
    DbgLv( 0 ) << my_rank << ": " << message;
    MPI_Abort( MPI_COMM_WORLD, error );
    exit( error );
@@ -1986,6 +2272,7 @@ void US_MPI_Analysis::abort_all( const QString& message, int error )
 
    MPI_Barrier( MPI_COMM_WORLD ); // Rank 0 reports before the job ends
 
+   free_cosed_data();
    DbgLv( 0 ) << my_rank << ": " << message;
    MPI_Abort( MPI_COMM_WORLD, error );
    exit( error );
@@ -2241,7 +2528,12 @@ void US_MPI_Analysis::calc_residuals( int         offset,
 
    US_SolveSim solvesim( data_sets, my_rank, false );
    solvesim.set_sim_cache( solver_cache() );
-   solvesim.calc_residuals( offset, dataset_count, simu_values );
+   solve_residuals( solvesim, offset, dataset_count, simu_values );
+   if ( solvesim.solve_failed() )
+   {
+      abort( "ASTFVM simulation failed during residual calculation (check buffer components, band_volume, centerpiece geometry, "
+             "and model associations)" );
+   }
 
    simu_values.dbg_level = dbglvsv;
 
@@ -2260,6 +2552,45 @@ void US_MPI_Analysis::calc_residuals( int         offset,
       {
          debug_residuals( offset, dataset_count, simu_values, isols );
       }
+   }
+}
+
+// calc_residuals with each data set pointed at its own gradient and
+//  co-sedimentation data, for this solve only
+void US_MPI_Analysis::solve_residuals( US_SolveSim&     solvesim,
+                                       int              offset,
+                                       int              dataset_count,
+                                       SIMULATION&      simu_values,
+                                       bool             padAB,
+                                       QVector<double>* ASave,
+                                       QVector<double>* BSave )
+{
+   // No entry used by this solve may be dropped for another one of it
+   max_cached_tables = std::max( max_cached_tables, dataset_count );
+
+   // Longest run first, so that data sets alike share the table built for it
+   const auto t_end = [this]( int ee )
+   {
+      const US_DataIO::EditedData& edata = data_sets[ee]->run_data;
+      return edata.scanData.isEmpty() ? 0.0 : edata.scanData.constLast().seconds;
+   };
+   QVector<int> order( dataset_count );
+   std::iota( order.begin(), order.end(), offset );
+   std::stable_sort( order.begin(), order.end(), [&t_end]( int aa, int bb ) { return t_end( aa ) > t_end( bb ); } );
+
+   for ( int ee : std::as_const( order ) )
+   {
+      data_sets[ee]->bfg = bfg_for( ee );
+      data_sets[ee]->csD = cosed_data_for( ee );
+   }
+
+   solvesim.calc_residuals( offset, dataset_count, simu_values, padAB, ASave, BSave );
+
+   // The caches may drop these before the next solve
+   for ( int ee : std::as_const( order ) )
+   {
+      data_sets[ee]->bfg = nullptr;
+      data_sets[ee]->csD = nullptr;
    }
 }
 
@@ -2551,8 +2882,12 @@ void US_MPI_Analysis::write_global( void )
       // 2DSA: Recompute the global fit and save A and b matrices for later use
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      solve_residuals( solvesim, 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b );
+      if ( solvesim.solve_failed() )
+      {
+         abort( "ASTFVM simulation failed during 2DSA global recompute (check buffer components, band_volume, centerpiece "
+                "geometry, and model associations)" );
+      }
       DbgLv( 0 ) << "WrGlob:  glob recompute nsols" << wksim_vals.solutes.size() << "globrec A,b sizes" << gl_nnls_a.size()
                  << gl_nnls_b.size();
       nsolutes             = gsim->solutes.size();
@@ -2667,8 +3002,12 @@ void US_MPI_Analysis::write_global( void )
       //      wksim_vals           = simulation_values;
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      solve_residuals( solvesim, 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b );
+      if ( solvesim.solve_failed() )
+      {
+         abort( "ASTFVM simulation failed during GA global recompute (check buffer components, band_volume, centerpiece "
+                "geometry, and model associations)" );
+      }
       DbgLv( 1 ) << "WrGlob:  glob recompute nsols" << wksim_vals.solutes.size() << "globrec A,b sizes" << gl_nnls_a.size()
                  << gl_nnls_b.size();
 
@@ -2754,8 +3093,12 @@ void US_MPI_Analysis::write_global( void )
    {  // PCSA: Recompute the global fit and save A and b matrices for later use
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      solve_residuals( solvesim, 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b );
+      if ( solvesim.solve_failed() )
+      {
+         abort( "ASTFVM simulation failed during PCSA global recompute (check buffer components, band_volume, centerpiece "
+                "geometry, and model associations)" );
+      }
       nsolutes             = gsim->zsolutes.size();
       DbgLv( 1 ) << "WrGlob:  glob recompute nzsols" << wksim_vals.zsolutes.size() << nsolutes << "globrec A,b sizes"
                  << gl_nnls_a.size() << gl_nnls_b.size();
@@ -3237,8 +3580,7 @@ int US_MPI_Analysis::ready_worker( )
    DbgLv( 1 ) << "ready_worker  w1 w1n worker worknext" << w1 << w1n << worker << worknext;
    if ( w1 < 0 )
    {
-      DbgLv( 1 ) << "ready_worker  w1234...wmn" << worker_status[1] << worker_status[2] << worker_status[3] << worker_status[4]
-                 << worker_status[my_workers - 1] << worker_status[my_workers];
+      DbgLv( 1 ) << "ready_worker  worker_status" << worker_status;
    }
 
    return worker;
@@ -3263,6 +3605,8 @@ void US_MPI_Analysis::update_outputs( bool is_final )
 
    // Sort file list
    files.sort();
+
+   QString mc_error; // A composite model which belongs to no data set
 
    // For Monte Carlo, replace component temporary model files with
    //  concatenated model files
@@ -3364,7 +3708,13 @@ void US_MPI_Analysis::update_outputs( bool is_final )
             model2.load( cmfname );
             DbgLv( 0 ) << my_rank << ":       model2.description" << model2.description;
             const QString runstring = "Run: " + QString::number( ii + 1 ) + " " + tripleID;
-            model2.variance = rmsd_combined_mc_models( model2 );
+            const int     ds_index  = dataset_index_for_mc_model( model2, mftrip, tripleID );
+            if ( ds_index < 0 )
+            {
+               mc_error = QString( "Could not find the dataset of the composite Monte Carlo model %1" ).arg( cmfname );
+               continue;
+            }
+            model2.variance = rmsd_combined_mc_models( model2, ds_index );
             tsout << cmfname 
                   << ";meniscus_value=" << model2.meniscus
                   << ";MC_iteration="   << mc_iterations
@@ -3405,28 +3755,95 @@ void US_MPI_Analysis::update_outputs( bool is_final )
       QString file;
       foreach( file, files ) odir.remove( file );
    }
+
+   // Reported after the archive is written, so that it keeps the outputs
+   if ( !mc_error.isEmpty() )
+   {
+      abort( mc_error );
+   }
 }
 
-double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
+// The data set of a composite Monte Carlo model, found by its edit, its
+//  description or its triple; -1 if none or more than one matches
+int US_MPI_Analysis::dataset_index_for_mc_model( const US_Model& model, const QString& mftrip, const QString& tripleID ) const
 {
-   DATASET *dset = data_sets[0];
-   const double avtemp = dset->temperature;
-
-   for ( int ii = 0; ii < model.components.size(); ii++ )
+   if ( model.global == US_Model::SUPERGLOBAL )
    {
-      US_Model::SimulationComponent* component = &model.components[ ii ];
+      return data_sets.isEmpty() ? -1 : 0;
+   }
 
-      US_Math2::SolutionData  sd;
-      sd.viscosity   = dset->viscosity;
-      sd.density     = dset->density;
-      sd.manual      = dset->manual;
-      sd.vbar20      = model.components[ ii ].vbar20;
-      sd.vbar        = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
-      US_Math2::data_correction( avtemp, sd );
-      const double scorr = sd.s20w_correction;
-      const double dcorr = sd.D20w_correction;
-      component->s  /= scorr;
-      component->D  /= dcorr;
+   const auto triple_of    = []( const US_DataIO::EditedData& ed ) { return ed.cell + ed.channel + ed.wavelength; };
+   const auto unique_match = [this]( const auto& matches )
+   {
+      int found = -1;
+      for ( int ee = 0; ee < data_sets.size(); ee++ )
+      {
+         if ( matches( data_sets[ee]->run_data ) )
+         {
+            if ( found >= 0 )
+            {
+               return -1;
+            }
+            found = ee;
+         }
+      }
+      return found;
+   };
+
+   int index = -1;
+   if ( !model.editGUID.isEmpty() && model.editGUID != QLatin1String( "00000000-0000-0000-0000-000000000000" ) )
+   {
+      index = unique_match( [&model]( const US_DataIO::EditedData& ed ) { return ed.editGUID == model.editGUID; } );
+   }
+   if ( index < 0 )
+   {
+      index = unique_match( [&]( const US_DataIO::EditedData& ed )
+                            { return model.description.startsWith( ed.runID + "." + triple_of( ed ) + "." ); } );
+   }
+   if ( index < 0 )
+   {
+      index = unique_match( [&]( const US_DataIO::EditedData& ed ) { return triple_of( ed ) == tripleID; } );
+   }
+   if ( index < 0 )
+   { // Several runs with this triple:  the file name starts with the run ID
+      index = unique_match( [&]( const US_DataIO::EditedData& ed )
+                            { return triple_of( ed ) == tripleID && mftrip.startsWith( ed.runID + "." ); } );
+   }
+   return index;
+}
+
+double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model, int ds_index )
+{
+   if ( ds_index < 0 || ds_index >= data_sets.size() )
+   {
+      abort( QString( "No dataset %1 for a combined Monte Carlo model" ).arg( ds_index + 1 ) );
+   }
+
+   DATASET*     dset          = data_sets[ds_index];
+   const double avtemp        = dset->temperature;
+   const bool   use_astfvm    = ( dset->simparams.meshType == US_SimulationParameters::ASTFVM );
+   const bool   use_cosed_20w = use_astfvm && !dset->solution_rec.buffer.cosed_component.isEmpty();
+
+   US_Model     sim_model = model; // The caller's model stays in standard space
+
+   for ( int ii = 0; ii < sim_model.components.size(); ii++ )
+   {
+      US_Model::SimulationComponent* component = &sim_model.components[ii];
+
+      if ( !use_cosed_20w )
+      {
+         US_Math2::SolutionData sd;
+         sd.viscosity = dset->viscosity;
+         sd.density   = dset->density;
+         sd.manual    = dset->manual;
+         sd.vbar20    = component->vbar20;
+         sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
+         US_Math2::data_correction( avtemp, sd );
+         const double scorr = sd.s20w_correction;
+         const double dcorr = sd.D20w_correction;
+         component->s /= scorr;
+         component->D /= dcorr;
+      }
       if ( component->extinction > 0.0 )
          component->molar_concentration = component->signal_concentration / component->extinction;
    }
@@ -3435,16 +3852,28 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
    US_DataIO::RawData    sdata;
    US_DataIO::EditedData edata = dset->run_data;
    US_AstfemMath::initSimData( sdata, edata, 0.0 );
-   US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model, simparms );
-   astfem_rsa->calculate( sdata );
+   if ( use_astfvm )
+   {
+      US_LammAstfvm lamm_astfvm( sim_model, simparms );
+      lamm_astfvm.set_buffer( dset->solution_rec.buffer, bfg_for( ds_index ), cosed_data_for( ds_index ) );
+      if ( lamm_astfvm.calculate( sdata ) != 0 )
+      {
+         abort( "Could not simulate the combined Monte Carlo model" );
+      }
+   }
+   else
+   {
+      US_Astfem_RSA astfem_rsa( sim_model, simparms );
+      astfem_rsa.calculate( sdata );
+   }
 
    const QVector<double> ti_noise = simulation_values.ti_noise;
    const QVector<double> ri_noise = simulation_values.ri_noise;
    const int             nscans   = edata.scanCount();
    const int             npoints  = edata.pointCount();
    double variance = 0.0;
-   const bool            fit_ti   = ti_noise.size() > 0;
-   const bool            fit_ri   = ri_noise.size() > 0;
+   const bool            fit_ti   = ( ti_noise.size() == npoints );
+   const bool            fit_ri   = ( ri_noise.size() == nscans );
    int    kpts     = 0;
    DbgLv( 1 ) << "Combined MC Model: nscans:" << nscans << "npoints:" << npoints << "fit_ti:" << fit_ti << "fit_ri:" << fit_ri
               << "size ti_noise:" << ti_noise.size() << "size ri_noise:" << ri_noise.size();
@@ -3460,9 +3889,11 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
       }
    }
 
-   variance  /= static_cast<double>( kpts );
+   if ( kpts > 0 )
+   {
+      variance /= static_cast<double>( kpts );
+   }
    return variance;
-
 }
 
 // Average of the datasets' total concentrations

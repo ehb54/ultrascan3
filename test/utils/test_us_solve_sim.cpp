@@ -1965,6 +1965,151 @@ TEST_F( TestUSSolveSimCalcResiduals, AstfvmForwardsGradientsAndSkipsDoubleCorrec
               -1 );
 }
 
+// A data set's own gradient and co-sedimentation data replace the ones given
+//  to calc_residuals().  The shared ones here are wrong for it, but pass the
+//  solver's checks, so that ignoring the data set's own changes the result
+TEST_F( TestUSSolveSimCalcResiduals, DataSetGradientAndCosedDataReplaceSharedOnes )
+{
+   BandformConfigLock config_lock;
+   ASSERT_TRUE( config_lock.lock() );
+
+   dset.simparams.meshType            = US_SimulationParameters::ASTFVM;
+   dset.simparams.band_forming        = true;
+   dset.simparams.band_volume         = 0.015;
+   dset.solution_rec.buffer.density   = DENS_20W;
+   dset.solution_rec.buffer.viscosity = VISC_20W;
+
+   US_CosedComponent layer;
+   layer.name          = QStringLiteral( "CsCl" );
+   layer.GUID          = QStringLiteral( "44444444-4444-4444-4444-444444444444" );
+   layer.s_coeff       = 0.0;
+   layer.d_coeff       = 1.0e-5;
+   layer.vbar          = 0.251;
+   layer.conc          = 1.0;
+   layer.overlaying    = false;
+   layer.dens_coeff[0] = DENS_20W;
+   layer.dens_coeff[2] = 0.12;
+   layer.visc_coeff[0] = VISC_20W;
+   layer.visc_coeff[2] = 0.05;
+   dset.solution_rec.buffer.cosed_component << layer;
+
+   const auto make_gradient = []( US_SolveSim::DataSet& ds )
+   {
+      auto               bfg = std::make_unique<US_Math_BF::Band_Forming_Gradient>( ds.simparams.meniscus,
+                                                                      ds.simparams.bottom,
+                                                                      ds.simparams.band_volume,
+                                                                      ds.solution_rec.buffer.cosed_component,
+                                                                      ds.simparams.cp_pathlen,
+                                                                      ds.simparams.cp_angle );
+      US_DataIO::RawData grid;
+      US_AstfemMath::initSimData( grid, ds.run_data, 0.0 );
+      EXPECT_TRUE( bfg->get_eigenvalues() );
+      EXPECT_TRUE( bfg->calculate_gradient( ds.simparams, &grid ) );
+      return bfg;
+   };
+
+   // Fit one solute to the data sets [0, count) with the given shared objects
+   const auto fit =
+      []( QList<US_SolveSim::DataSet*>& sets, int count, US_Math_BF::Band_Forming_Gradient* bfg, US_LammAstfvm::CosedData* csd )
+   {
+      US_SolveSim::Simulation sim;
+      sim.solutes << US_Solute( 4.0e-13, 1.4 );
+      US_SolveSim solvesim( sets, 1, false );
+      solvesim.calc_residuals( 0, count, sim, false, nullptr, nullptr, nullptr, bfg, csd );
+      return sim;
+   };
+
+   // A warming and a cooling run with the same mean temperature and times
+   US_SolveSim::DataSet cooling = dset;
+   for ( int ss = 0; ss < NSCANS; ss++ )
+   {
+      const double rise                         = 10.0 * ss / ( NSCANS - 1 ) - 5.0;
+      dset.run_data.scanData[ss].temperature    = NORMAL_TEMP + rise;
+      cooling.run_data.scanData[ss].temperature = NORMAL_TEMP - rise;
+   }
+
+   // The data of each run:  its individual simulation
+   const auto make_data = [this]( US_SolveSim::DataSet& ds )
+   {
+      US_Model model;
+      model.components.resize( 1 );
+      model.components[0].vbar20 = ds.vbar20;
+      model.components[0].s      = 4.0e-13;
+      model.components[0].f_f0   = 1.4;
+      model.update_coefficients();
+
+      US_DataIO::RawData sim;
+      US_AstfemMath::initSimData( sim, ds.run_data, 0.0 );
+      US_LammAstfvm solver( model, ds.simparams );
+      solver.set_buffer( ds.solution_rec.buffer );
+      ASSERT_EQ( solver.calculate( sim ), 0 );
+      for ( int ss = 0; ss < NSCANS; ss++ )
+      {
+         for ( int rr = 0; rr < NPOINTS; rr++ )
+         {
+            ds.run_data.scanData[ss].rvalues[rr] = sim.value( ss, rr );
+         }
+      }
+   };
+   make_data( dset );
+   make_data( cooling );
+   ASSERT_GT( dset.run_data.scanData[NSCANS / 2].rvalues[NPOINTS / 4], 1.0e-3 );
+
+   QList<US_SolveSim::DataSet*>  both{ &dset, &cooling };
+   const auto                    warm_bfg = make_gradient( dset );
+   const auto                    cool_bfg = make_gradient( cooling );
+
+   // Without pointers, the shared gradient serves both data sets
+   const US_SolveSim::Simulation shared = fit( both, 2, warm_bfg.get(), nullptr );
+   ASSERT_EQ( shared.variances.size(), 2 );
+   EXPECT_GT( shared.variances[1], 1.0e-12 );
+
+   dset.bfg                          = warm_bfg.get();
+   cooling.bfg                       = cool_bfg.get();
+   const US_SolveSim::Simulation own = fit( both, 2, warm_bfg.get(), nullptr );
+   ASSERT_EQ( own.variances.size(), 2 );
+   EXPECT_LT( own.variances[0], 1.0e-18 );
+   EXPECT_LT( own.variances[1], 1.0e-18 );
+
+   // Co-sedimentation data:  a second table with half the salt
+   dset.bfg                                            = nullptr;
+   dset.simparams.band_forming                         = false;
+   dset.solution_rec.buffer.cosed_component[0].s_coeff = 2.8e-13;
+   make_data( dset );
+
+   const auto make_table = [this]()
+   {
+      US_Model unused;
+      unused.components.resize( 1 );
+      US_DataIO::RawData grid;
+      US_AstfemMath::initSimData( grid, dset.run_data, 0.0 );
+      return US_LammAstfvm::CosedData::create( unused, dset.simparams, &grid, dset.solution_rec.buffer );
+   };
+   const auto right = make_table();
+   const auto wrong = make_table();
+   ASSERT_TRUE( right && wrong );
+   for ( US_DataIO::RawData& salt : wrong->cosed_comp_data )
+   {
+      for ( US_DataIO::Scan& scan : salt.scanData )
+      {
+         for ( double& value : scan.rvalues )
+         {
+            value *= 0.5;
+         }
+      }
+   }
+
+   QList<US_SolveSim::DataSet*>  alone{ &dset };
+   const US_SolveSim::Simulation with_right = fit( alone, 1, nullptr, right.get() );
+   const US_SolveSim::Simulation with_wrong = fit( alone, 1, nullptr, wrong.get() );
+   EXPECT_NE( firstDifference( with_right.sim_data.scanData[NSCANS / 2].rvalues, with_wrong.sim_data.scanData[NSCANS / 2].rvalues ),
+              -1 );
+
+   dset.csD                          = right.get();
+   const US_SolveSim::Simulation ptr = fit( alone, 1, nullptr, wrong.get() );
+   EXPECT_EQ( firstDifference( ptr.sim_data.scanData[NSCANS / 2].rvalues, with_right.sim_data.scanData[NSCANS / 2].rvalues ), -1 );
+}
+
 TEST_F( TestUSSolveSimCalcResiduals, NonCosedAstfvmAppliesBufferCorrection )
 {
    dset.solution_rec.buffer.density   = 1.03;

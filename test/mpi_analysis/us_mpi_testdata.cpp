@@ -23,19 +23,26 @@
 //! without <bottom>, as older edit files lack the element; us_edit always
 //! writes it, with radius 0 when it has none), tmst (also the 1-second
 //! timestate file set <runID>.time_state.tmst/.xml the data were simulated
-//! with), noise=<sigma> (default 0.004) and species=<s>:<f/f0>:<c>[,...]
+//! with), noise=<sigma> (default 0.004), species=<s>:<f/f0>:<c>[,...]
 //! (s in Svedberg at 20,W; replaces the default three-species sample, before
-//! <scale> is applied).
+//! <scale> is applied), cosed (a co-sedimenting CsCl buffer, simulated with
+//! US_LammAstfvm on the ASTFVM moving mesh), salt=<M> (its CsCl
+//! concentration, default 1), codiff (a band-forming run with
+//! a CsCl lower layer which only diffuses) and temp=<first>:<last> (scan
+//! temperatures ramped linearly; default 20 degrees C).
 
 #include <QtCore>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
+#include "us_buffer.h"
 #include "us_dataIO.h"
 #include "us_dmga_constr.h"
+#include "us_lamm_astfvm.h"
 #include "us_math2.h"
 #include "us_model.h"
 #include "us_simparms.h"
@@ -59,6 +66,7 @@ const int    kScans      = 30; // Default scan count
 const double kRadiusLo   = 5.95;
 const double kRadiusHi   = 7.15;
 const double kRadiusStep = 0.006;
+const double kBandVolume = 0.015; // mL, of "codiff" data
 
 QString      raw_guid( int cell, uint64_t seed )
 {
@@ -211,6 +219,42 @@ US_Model sample_model( const QVector<Species>& species, double scale )
    return model;
 }
 
+// The buffer of "cosed" data:  CsCl which sediments while the sample does.
+//  Keep in sync with CSCL in us_mpi_regression.py.
+US_Buffer salt_buffer( double conc = 1.0 )
+{
+   US_CosedComponent salt;
+   salt.name            = "CsCl";
+   salt.overlaying      = false;
+   salt.conc            = conc;    // M
+   salt.s_coeff         = 1.2e-13; // s
+   salt.d_coeff         = 10.0e-6; // cm^2/s
+   salt.vbar            = 0.251;   // cm^3/g
+   const double dens[6] = { kDensity, 0.0, 0.12, 0.0, 0.0, 0.0 };
+   const double visc[6] = { kViscosity, 0.0, 0.05, 0.0, 0.0, 0.0 };
+   std::copy( dens, dens + 6, salt.dens_coeff );
+   std::copy( visc, visc + 6, salt.visc_coeff );
+
+   US_Buffer buffer;
+   buffer.density         = kDensity;
+   buffer.viscosity       = kViscosity;
+   buffer.compressibility = 0.0;
+   buffer.manual          = false;
+   buffer.cosed_component << salt;
+   return buffer;
+}
+
+// The buffer of "codiff" data:  the CsCl of salt_buffer() as a lower layer
+//  which only diffuses (s = 0), so that the layer boundary of a band-forming
+//  run spreads as the scan temperatures have it.  Keep in sync with
+//  CSCL_CODIFF in us_mpi_regression.py.
+US_Buffer codiff_buffer()
+{
+   US_Buffer buffer                  = salt_buffer();
+   buffer.cosed_component[0].s_coeff = 0.0;
+   return buffer;
+}
+
 int write_data( const QString&          outdir,
                 const QString&          runID,
                 int                     cell,
@@ -221,13 +265,22 @@ int write_data( const QString&          outdir,
                 bool                    with_tmst,
                 const QVector<Species>& species,
                 double                  sigma,
-                double                  interval )
+                double                  interval,
+                bool                    cosed,
+                bool                    codiff,
+                double                  salt,
+                double                  temp_first,
+                double                  temp_last )
 {
    QString            triple   = QString( "RI.%1.A.260" ).arg( cell );
    QString            aucname  = runID + "." + triple + ".auc";
    QString            editname = runID + ".e1." + triple + ".xml";
 
    US_DataIO::RawData raw = skeleton( runID, cell, seed, scans, interval );
+   for ( int ss = 0; ss < scans; ss++ )
+   { // A linear temperature ramp (constant by default)
+      raw.scanData[ss].temperature = temp_first + ( temp_last - temp_first ) * ss / std::max( scans - 1, 1 );
+   }
    if ( US_DataIO::writeRawData( outdir + "/" + aucname, raw ) != US_DataIO::OK ||
         !write_edit( outdir + "/" + editname, runID, raw, cell, nobottom ? 0.0 : stretched_bottom() ) )
    {
@@ -275,26 +328,47 @@ int write_data( const QString&          outdir,
       }
    }
 
-   // Convert the 20,W model to experimental space as US_SolveSim does
-   US_Math2::SolutionData sd;
-   sd.density   = kDensity;
-   sd.viscosity = kViscosity;
-   sd.manual    = false;
-   sd.vbar20    = kVbar20;
-   sd.vbar      = kVbar20;
-   US_Math2::data_correction( 20.0, sd );
-
-   US_Model model = sample_model( species, scale );
-   for ( int ii = 0; ii < model.components.size(); ii++ )
-   {
-      model.components[ii].s /= sd.s20w_correction;
-      model.components[ii].D /= sd.D20w_correction;
-   }
-
+   US_Model           model = sample_model( species, scale );
    US_DataIO::RawData simdat;
    US_AstfemMath::initSimData( simdat, edata, 0.0 );
-   US_Astfem_RSA astfem( model, simparams );
-   astfem.calculate( simdat );
+
+   if ( cosed || codiff )
+   { // As US_SolveSim with a co-sedimenting buffer:  ASTFVM takes s and D at
+      //  20,W and applies the buffer's density and viscosity itself
+      simparams.meshType     = US_SimulationParameters::ASTFVM;
+      simparams.gridType     = US_SimulationParameters::MOVING;
+      simparams.band_forming = codiff;
+      simparams.band_volume  = codiff ? kBandVolume : 0.0;
+      simparams.temperature  = edata.average_temperature();
+
+      US_LammAstfvm astfvm( model, simparams );
+      astfvm.set_buffer( codiff ? codiff_buffer() : salt_buffer( salt ) );
+      if ( astfvm.calculate( simdat ) != 0 )
+      {
+         fprintf( stderr, "cannot simulate %s\n", qPrintable( aucname ) );
+         return 1;
+      }
+   }
+   else
+   {
+      // Convert the 20,W model to experimental space as US_SolveSim does
+      US_Math2::SolutionData sd;
+      sd.density   = kDensity;
+      sd.viscosity = kViscosity;
+      sd.manual    = false;
+      sd.vbar20    = kVbar20;
+      sd.vbar      = kVbar20;
+      US_Math2::data_correction( 20.0, sd );
+
+      for ( int ii = 0; ii < model.components.size(); ii++ )
+      {
+         model.components[ii].s /= sd.s20w_correction;
+         model.components[ii].D /= sd.D20w_correction;
+      }
+
+      US_Astfem_RSA astfem( model, simparams );
+      astfem.calculate( simdat );
+   }
 
    // Copy simulation plus noise into the raw radial grid
    int offset = US_DataIO::index( raw.xvalues, edata.xvalues[0] );
@@ -428,6 +502,10 @@ int main( int argc, char* argv[] )
       int              scans     = kScans;
       bool             nobottom  = false;
       bool             with_tmst = false;
+      bool             cosed     = false;
+      bool             codiff    = false;
+      double           salt      = 1.0;
+      double           temps[2]  = { 20.0, 20.0 };
       bool             argsok    = true;
       double           sigma     = kNoiseSigma;
       QVector<Species> species   = kSample;
@@ -452,6 +530,27 @@ int main( int argc, char* argv[] )
          else if ( args[ii] == "tmst" )
          {
             with_tmst = true;
+         }
+         else if ( args[ii] == "cosed" )
+         {
+            cosed = true;
+         }
+         else if ( args[ii].startsWith( "salt=" ) )
+         {
+            salt = args[ii].mid( 5 ).toDouble( &argsok );
+         }
+         else if ( args[ii] == "codiff" )
+         {
+            codiff = true;
+         }
+         else if ( args[ii].startsWith( "temp=" ) )
+         {
+            const QStringList range = args[ii].mid( 5 ).split( ':' );
+            argsok                  = range.size() == 2;
+            for ( int kk = 0; kk < 2 && argsok; kk++ )
+            {
+               temps[kk] = range[kk].toDouble( &argsok );
+            }
          }
          else if ( args[ii].startsWith( "noise=" ) )
          {
@@ -484,7 +583,12 @@ int main( int argc, char* argv[] )
                          with_tmst,
                          species,
                          sigma,
-                         interval );
+                         interval,
+                         cosed,
+                         codiff,
+                         salt,
+                         temps[0],
+                         temps[1] );
    }
 
    if ( args.size() == 4 && args[1] == "cgrid" )
@@ -499,7 +603,8 @@ int main( int argc, char* argv[] )
 
    fprintf( stderr,
             "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [interval=<s>] [nobottom] [tmst]\n"
-            "                [noise=<sigma>] [species=<s>:<f/f0>:<c>[,...]]\n"
+            "                [noise=<sigma>] [species=<s>:<f/f0>:<c>[,...]] [cosed]\n"
+            "                [salt=<M>] [codiff] [temp=<first>:<last>]\n"
             "       %s cgrid <outdir> <filename>\n"
             "       %s dmga  <outdir> <filename> [loading]\n",
             argv[0],

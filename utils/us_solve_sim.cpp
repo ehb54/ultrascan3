@@ -2815,7 +2815,8 @@ QByteArray US_SolveSim::simulate( US_Model&                          model,
    {
       US_LammAstfvm astfvm( model, dset->simparams );
 
-      astfvm.set_buffer( dset->solution_rec.buffer, bfg, csD );
+      astfvm.set_buffer(
+         dset->solution_rec.buffer, dset->bfg != nullptr ? dset->bfg : bfg, dset->csD != nullptr ? dset->csD : csD );
 
 #ifndef NO_DB
       if ( isSignalConnected( QMetaMethod::fromSignal( &US_SolveSim::astfvm_progress ) ) )
