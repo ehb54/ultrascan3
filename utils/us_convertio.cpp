@@ -624,7 +624,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       // two channel records exist on installed databases, so S (single channel) and any channel
       // after B are stored as channel 1, as they always were.
       const int channelNum = tripleChannelNumber( triple->tripleDesc );
-      const int channelID = channelNum == 2 ? 2 : 1;
+      const int channelID  = channelNum == 2 ? 2 : 1;
 
       // Convert uuid's to long form
       QString triple_uuidc = US_Util::uuid_unparse( 

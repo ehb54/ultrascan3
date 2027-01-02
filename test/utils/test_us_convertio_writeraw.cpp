@@ -353,7 +353,7 @@ TEST_F( WriteRawDataInjectionTest, RejectsInvalidLastChannelBeforeReplacingAnExi
       store.rawDataChannels.clear();
       triples                   = twoChannelTriples();
       triples.last().tripleDesc = description;
-      const QString error = US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &store );
+      const QString error       = US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &store );
       EXPECT_TRUE( error.contains( "does not name a channel" ) ) << error.toStdString();
       EXPECT_TRUE( store.called.isEmpty() );
       EXPECT_TRUE( store.blobs.isEmpty() );
