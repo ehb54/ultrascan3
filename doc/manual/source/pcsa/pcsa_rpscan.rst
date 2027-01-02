@@ -14,6 +14,8 @@ This dialog provides the means to perform a scan of possible regularization para
 
 The dialog begins with the final best model from an initial PCSA scan. The user chooses a range and increment of Alpha values and initiates a scan that computes models, each of which will have an associated variance and x-norm-squared value. The plot produced tracks a line through each of those points. The "elbow" of the curve is analytically determined and graphically represented. The Alpha of the elbow point may be accepted as is. Alternatively, the user may select a different point by holding down the Ctrl key and the left mouse button while positioning the resulting vertical line at the desired curve point. At mouse button release, the Alpha is displayed beneath the vertical line and in the Selected Alpha text box. Clicking the Accept button will close the dialog and communicate the Alpha in the text box to the calling PCSA Analysis Control dialog. Note that the text box Alpha may be manually changed to refine the accepted value. 
 
+If no solute of the model gives enough signal for a fit, the scan stops with a message and plots nothing. Choose another model or check the data.
+
 
 Sample Regularization Parameter Scan Dialogs: 
 ---------------------------------------------
