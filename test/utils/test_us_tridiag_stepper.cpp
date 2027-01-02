@@ -5,9 +5,13 @@
 #include "us_astfem_math.h"
 #include "us_tridiag_stepper.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <set>
+#include <sstream>
+#include <string>
 #include <vector>
 
 namespace
@@ -87,6 +91,16 @@ double greatestDifference( const std::vector<double>& expected, const double* ac
    return diff;
 }
 
+double greatestValue( const std::vector<double>& values )
+{
+   double greatest = 0.0;
+   for ( const double value : values )
+   {
+      greatest = std::max( greatest, std::abs( value ) );
+   }
+   return greatest;
+}
+
 // A loading that is zero except for rows [first,last)
 std::vector<double> plateau( int rows, int first, int last )
 {
@@ -145,14 +159,14 @@ void expectSteps( const Uniform& mat, Method constant, Method varying )
    US_TridiagStepper first( rows, -1 );
    first.set_conc( loading.data() );
    first.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
-   first.step();
+   EXPECT_TRUE( first.step() );
    EXPECT_EQ( first.last_method(), constant ) << "constant";
    EXPECT_LT( greatestDifference( expected, first.conc() ), 1.0e-12 * greatest ) << "constant";
 
    US_TridiagStepper second( rows, -1 );
    second.set_conc( loading.data() );
    second.set_varying( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data(), mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
-   second.step( 0.5 );
+   EXPECT_TRUE( second.step( 0.5 ) );
    EXPECT_EQ( second.last_method(), varying ) << "varying";
    EXPECT_LT( greatestDifference( expected, second.conc() ), 1.0e-12 * greatest ) << "varying";
 }
@@ -175,13 +189,13 @@ std::vector<double> run( US_TridiagStepper& stepper, int rows, int offset, int& 
    stepper.set_constant( ca1.rows_ptr.data(), cb1.rows_ptr.data() );
    for ( int step = 0; step < 10; step++ )
    {
-      stepper.step();
+      EXPECT_TRUE( stepper.step() );
       record();
    }
    stepper.set_varying( ca1.rows_ptr.data(), cb1.rows_ptr.data(), ca2.rows_ptr.data(), cb2.rows_ptr.data() );
    for ( int step = 1; step <= 10; step++ )
    {
-      stepper.step( step * 0.1 );
+      EXPECT_TRUE( stepper.step( step * 0.1 ) );
       record();
    }
    return result;
@@ -204,6 +218,94 @@ struct SimdMode
       }
       Simd before;
 };
+
+// x of A x = rhs, by Gaussian elimination with partial pivoting in long double
+std::vector<double> pivotingSolve( const Bands& ca, const std::vector<double>& rhs )
+{
+   const int                               rows = static_cast<int>( rhs.size() );
+   std::vector<std::array<long double, 3>> mat( rows ); // Columns j, j+1, j+2 once row j leads
+   std::vector<long double>                xx( rhs.begin(), rhs.end() );
+   std::array<long double, 3>              lead = { ca.values[1][0], ca.values[2][0], 0.0L };
+   for ( int jj = 0; jj < rows; jj++ )
+   {
+      if ( jj + 1 < rows )
+      {
+         std::array<long double, 3> next = { ca.values[0][jj + 1],
+                                             ca.values[1][jj + 1],
+                                             jj + 2 < rows ? ca.values[2][jj + 1] : 0.0 };
+         if ( std::fabs( next[0] ) > std::fabs( lead[0] ) )
+         {
+            std::swap( lead, next );
+            std::swap( xx[jj], xx[jj + 1] );
+         }
+         const long double factor = next[0] / lead[0];
+         xx[jj + 1] -= factor * xx[jj];
+         mat[jj] = lead;
+         lead    = { next[1] - factor * lead[1], next[2] - factor * lead[2], 0.0L };
+      }
+      else
+      {
+         mat[jj] = lead;
+      }
+   }
+   std::vector<double> result( rows );
+   for ( int jj = rows - 1; jj >= 0; jj-- )
+   {
+      for ( int kk = 1; kk < 3 && jj + kk < rows; kk++ )
+      {
+         xx[jj] -= mat[jj][kk] * xx[jj + kk];
+      }
+      xx[jj] /= mat[jj][0];
+      result[jj] = static_cast<double>( xx[jj] );
+   }
+   return result;
+}
+
+// One step of each mode with constant matrices;  B is minus the identity, so
+//  the right hand side is the loading
+void expectSolution( const Uniform&             mat,
+                     const std::vector<double>& loading,
+                     const std::vector<double>& expected,
+                     const std::string&         what )
+{
+   const int rows     = static_cast<int>( loading.size() );
+   double    greatest = 1.0;
+   for ( const double value : expected )
+   {
+      greatest = std::max( greatest, std::abs( value ) );
+   }
+
+   std::vector<double> scalar[2];
+   for ( const Simd mode : { Simd::Scalar, Simd::Auto } )
+   {
+      const SimdMode    use( mode );
+      US_TridiagStepper constant( rows, -1 );
+      US_TridiagStepper varying( rows, -1 );
+      constant.set_conc( loading.data() );
+      constant.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+      varying.set_conc( loading.data() );
+      varying.set_varying( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data(), mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+      EXPECT_TRUE( constant.step() ) << what;
+      EXPECT_TRUE( varying.step( 0.5 ) ) << what;
+      EXPECT_LT( greatestDifference( expected, constant.conc() ), 1.0e-9 * greatest ) << "constant, " << what;
+      EXPECT_LT( greatestDifference( expected, varying.conc() ), 1.0e-9 * greatest ) << "varying, " << what;
+
+      const std::vector<double> result[2] = { { constant.conc(), constant.conc() + rows },
+                                              { varying.conc(), varying.conc() + rows } };
+      for ( int ii = 0; ii < 2; ii++ )
+      {
+         if ( mode == Simd::Scalar )
+         {
+            scalar[ii] = result[ii];
+         }
+         else
+         {
+            EXPECT_TRUE( sameBits( scalar[ii], result[ii] ) ) << "backends, " << what;
+         }
+      }
+   }
+}
+
 } // namespace
 
 class TestUSTridiagStepper : public QtTestBase
@@ -237,7 +339,7 @@ TEST_F( TestUSTridiagStepper, ConstantMatricesMatchASolvePerStep )
             for ( int step = 0; step < 300; step++ )
             {
                expected = plainStep( ca, cb, offset, expected );
-               stepper.step();
+               EXPECT_TRUE( stepper.step() );
                ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-13 )
                   << "offset " << offset << " rows " << rows << " loading " << load << " step " << step;
             }
@@ -271,7 +373,7 @@ TEST_F( TestUSTridiagStepper, VaryingMatricesMatchASolvePerStep )
             }
          }
          expected = plainStep( ca, cb, -1, expected );
-         stepper.step( ratio );
+         EXPECT_TRUE( stepper.step( ratio ) );
          ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-13 ) << "rows " << rows << " step " << step;
       }
    }
@@ -299,13 +401,13 @@ TEST_F( TestUSTridiagStepper, FallsBackWhenEliminationFromTheEndFails )
    US_TridiagStepper         constant( rows, -1 );
    constant.set_conc( loading.data() );
    constant.set_constant( ca.rows_ptr.data(), cb.rows_ptr.data() );
-   constant.step();
+   EXPECT_TRUE( constant.step() );
    EXPECT_LT( greatestDifference( expected, constant.conc() ), 1.0e-13 );
 
    US_TridiagStepper varying( rows, -1 );
    varying.set_conc( loading.data() );
    varying.set_varying( ca.rows_ptr.data(), cb.rows_ptr.data(), ca.rows_ptr.data(), cb.rows_ptr.data() );
-   varying.step( 0.5 );
+   EXPECT_TRUE( varying.step( 0.5 ) );
    EXPECT_LT( greatestDifference( expected, varying.conc() ), 1.0e-13 );
 }
 
@@ -327,13 +429,13 @@ TEST_F( TestUSTridiagStepper, FallsBackOnAZeroPivotNextToTheMiddle )
    US_TridiagStepper         constant( rows, -1 );
    constant.set_conc( loading.data() );
    constant.set_constant( ca.rows_ptr.data(), cb.rows_ptr.data() );
-   constant.step();
+   EXPECT_TRUE( constant.step() );
    EXPECT_LT( greatestDifference( expected, constant.conc() ), 1.0e-13 );
 
    US_TridiagStepper varying( rows, -1 );
    varying.set_conc( loading.data() );
    varying.set_varying( ca.rows_ptr.data(), cb.rows_ptr.data(), ca.rows_ptr.data(), cb.rows_ptr.data() );
-   varying.step( 0.5 );
+   EXPECT_TRUE( varying.step( 0.5 ) );
    EXPECT_LT( greatestDifference( expected, varying.conc() ), 1.0e-13 );
 }
 
@@ -366,7 +468,7 @@ TEST_F( TestUSTridiagStepper, KeepsSmallValuesThatGrow )
       {
          greatest = std::max( greatest, std::abs( value ) );
       }
-      stepper.step();
+      EXPECT_TRUE( stepper.step() );
       ASSERT_NE( stepper.last_method(), Method::Panels );
       ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-9 * greatest ) << "step " << step;
    }
@@ -389,10 +491,10 @@ TEST_F( TestUSTridiagStepper, ConstantAndVaryingStepsMayAlternate )
    for ( int step = 1; step <= 20; step++ )
    {
       expected = plainStep( ca, cb, -1, expected );
-      stepper.step();
+      EXPECT_TRUE( stepper.step() );
       ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-13 ) << "constant, step " << step;
       expected = plainStep( ca2, cb2, -1, expected );
-      stepper.step( 0.5 );
+      EXPECT_TRUE( stepper.step( 0.5 ) );
       ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-13 ) << "varying, step " << step;
    }
 }
@@ -419,8 +521,8 @@ TEST_F( TestUSTridiagStepper, PanelsMatchASolvePerStep )
             for ( int step = 0; step < 20; step++ )
             {
                expected = plainStep( ca, cb, offset, expected );
-               constant.step();
-               varying.step( 0.5 );
+               EXPECT_TRUE( constant.step() );
+               EXPECT_TRUE( varying.step( 0.5 ) );
                ASSERT_EQ( constant.last_method(), Method::Panels ) << "rows " << rows;
                ASSERT_EQ( varying.last_method(), Method::Panels ) << "rows " << rows;
                ASSERT_LT( greatestDifference( expected, constant.conc() ), 1.0e-12 )
@@ -444,9 +546,9 @@ TEST_F( TestUSTridiagStepper, SmallSystemsAndNarrowBandsUseNoPanels )
    US_TridiagStepper         stepper( rows, -1 );
    stepper.set_conc( loading.data() );
    stepper.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
-   stepper.step(); // All rows may have values after set_conc()
+   EXPECT_TRUE( stepper.step() ); // All rows may have values after set_conc()
    EXPECT_EQ( stepper.last_method(), Method::Panels );
-   stepper.step();
+   EXPECT_TRUE( stepper.step() );
    EXPECT_EQ( stepper.last_method(), Method::BothEnds );
 }
 
@@ -515,7 +617,7 @@ TEST_F( TestUSTridiagStepper, ValuesThatAreNotFiniteStayVisible )
             stepper.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
             for ( int step = 0; step < 3; step++ )
             {
-               stepper.step();
+               EXPECT_TRUE( stepper.step() );
                const double* conc = stepper.conc();
                EXPECT_FALSE( std::isfinite( conc[rows / 3] ) )
                   << "rows " << rows << " off " << off << " value " << bad << " step " << step;
@@ -548,7 +650,9 @@ TEST_F( TestUSTridiagStepper, PanelsFallBackOnAPivotInsideAPanel )
       {
          Uniform mat( rows, 0.5, 2.0, -0.5 );
          mat.ca.values[1][panel * ( length + 1 )] = pivot;
-         expectSteps( mat, Method::BothEnds, Method::BothEnds );
+         // A zero diagonal element has nothing to subtract from without loss
+         const Method method                      = ( pivot == 0.0 ) ? Method::Pivoting : Method::BothEnds;
+         expectSteps( mat, method, method );
       }
    }
 }
@@ -646,9 +750,34 @@ TEST_F( TestUSTridiagStepper, VaryingStepsChooseTheMethodEachStep )
       Uniform mat( rows, 0.5, 2.0, -0.5 );
       mat.ca.values[1][4 * 31] = 2.0 + ratio * ( -0.3 - 2.0 );
       expected                 = plainStep( mat.ca, mat.cb, -1, expected );
-      stepper.step( ratio );
+      EXPECT_TRUE( stepper.step( ratio ) );
       EXPECT_EQ( stepper.last_method(), ratio < 0.5 ? Method::Panels : Method::BothEnds ) << "ratio " << ratio;
       ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-12 ) << "ratio " << ratio;
+   }
+}
+
+// A diagonal element that gets small as the ratio grows:  the panels then test
+//  what each row subtracts, and refuse the step when that is too much
+TEST_F( TestUSTridiagStepper, VaryingPanelsTestSmallDiagonals )
+{
+   const int rows = 251;
+   const int at   = 4 * 31 + 5;
+   Uniform   good( rows, 0.5, 2.0, -0.5 );
+   Uniform   small( rows, 0.5, 2.0, -0.5 );
+   small.ca.values[1][at] = 1.0e-8;
+
+   US_TridiagStepper   stepper( rows, -1 );
+   std::vector<double> loading = ramp( rows );
+   stepper.set_varying( good.ca.rows_ptr.data(), good.cb.rows_ptr.data(), small.ca.rows_ptr.data(), small.cb.rows_ptr.data() );
+   for ( const double ratio : { 0.2, 0.9999, 0.3, 1.0, 0.2 } )
+   {
+      Uniform mat( rows, 0.5, 2.0, -0.5 );
+      mat.ca.values[1][at]               = 2.0 + ratio * ( 1.0e-8 - 2.0 );
+      const std::vector<double> expected = pivotingSolve( mat.ca, loading );
+      stepper.set_conc( loading.data() );
+      EXPECT_TRUE( stepper.step( ratio ) );
+      EXPECT_EQ( stepper.last_method(), ratio < 1.0 ? Method::Panels : Method::Pivoting ) << "ratio " << ratio;
+      ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-11 * greatestValue( expected ) ) << "ratio " << ratio;
    }
 }
 
@@ -669,5 +798,190 @@ TEST_F( TestUSTridiagStepper, ResetGivesTheResultsOfANewObject )
          EXPECT_TRUE( std::all_of( used.conc(), used.conc() + rows, []( double v ) { return v == 0.0; } ) );
          EXPECT_TRUE( sameBits( expected, run( used, rows, offset, panelSteps ) ) ) << "rows " << rows << " offset " << offset;
       }
+   }
+}
+
+// A tiny last diagonal element is a usable pivot, but elimination from the last
+//  row then loses the diagonal of the row above
+TEST_F( TestUSTridiagStepper, ATinyLastDiagonalKeepsTheAccuracy )
+{
+   Uniform mat( 3, 0.0, 2.0, 1.0 );
+   mat.ca.values[0] = { 0.0, 1.0, -1.0 };
+   mat.ca.values[1] = { 2.0, 2.0, 1.0e-20 };
+
+   const std::vector<double> loading = { 3.0, 4.0, -1.0 };
+   const std::vector<double> ones( 3, 1.0 );
+   expectSolution( mat, loading, ones, "last diagonal 1e-20" );
+   expectSteps( mat, Method::Pivoting, Method::Pivoting );
+}
+
+// The pivot of the second row is zero from either end.  Nothing of a solve
+//  before reset() may show.
+TEST_F( TestUSTridiagStepper, AZeroPivotAfterResetDoesNotKeepEarlierValues )
+{
+   Uniform                   mat( 3, 1.0, 1.0, 1.0 );
+
+   const std::vector<double> loading = { 2.0, 3.0, 2.0 };
+   const std::vector<double> ones( 3, 1.0 );
+
+   Uniform                   identity( 5, 0.0, 1.0, 0.0 );
+   const std::vector<double> earlier = { 1.0, 7.0, 1.0, 1.0, 1.0 };
+
+   for ( const bool reused : { false, true } )
+   {
+      for ( const bool varying : { false, true } )
+      {
+         US_TridiagStepper stepper( 5, -1 );
+         if ( reused )
+         {
+            stepper.set_conc( earlier.data() );
+            if ( varying )
+            {
+               stepper.set_varying( identity.ca.rows_ptr.data(),
+                                    identity.cb.rows_ptr.data(),
+                                    identity.ca.rows_ptr.data(),
+                                    identity.cb.rows_ptr.data() );
+               EXPECT_TRUE( stepper.step( 0.5 ) );
+            }
+            else
+            {
+               stepper.set_constant( identity.ca.rows_ptr.data(), identity.cb.rows_ptr.data() );
+               EXPECT_TRUE( stepper.step() );
+            }
+         }
+         stepper.reset( 3, -1 );
+         stepper.set_conc( loading.data() );
+         if ( varying )
+         {
+            stepper.set_varying( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data(), mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+            EXPECT_TRUE( stepper.step( 0.5 ) );
+         }
+         else
+         {
+            stepper.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+            EXPECT_TRUE( stepper.step() );
+         }
+         EXPECT_LT( greatestDifference( ones, stepper.conc() ), 1.0e-14 ) << "reused " << reused << " varying " << varying;
+         EXPECT_EQ( stepper.last_method(), Method::Pivoting ) << "reused " << reused << " varying " << varying;
+      }
+   }
+}
+
+// Zero and small diagonal elements at the ends, next to the middle, at the
+//  start, inside and at the end of a panel, at separators and in the rows left
+//  over after the last panel
+TEST_F( TestUSTridiagStepper, SmallDiagonalsAnywhereMatchAPivotingSolve )
+{
+   const double offs[][2] = { { 0.3, 0.3 }, { 0.5, -0.5 }, { -0.4, -0.4 }, { 1.0, 1.0e-30 }, { 1.0e-30, 1.0 }, { 3.0, -2.0 } };
+   for ( const int rows : { 3, 4, 5, 39, 40, 41, 46, 47, 100, 251 } )
+   {
+      const int     length = ( rows >= 40 ) ? ( rows - 7 ) / 8 : 1;
+      std::set<int> places;
+      for ( const int at : { 0,
+                             1,
+                             rows / 2 - 1,
+                             rows / 2,
+                             rows / 2 + 1,
+                             rows - 2,
+                             rows - 1,
+                             length - 1,
+                             length,
+                             length + 1,
+                             length + 2,
+                             4 * ( length + 1 ) + 1,
+                             7 * ( length + 1 ) - 1,
+                             7 * ( length + 1 ),
+                             8 * length + 7 } )
+      {
+         if ( at >= 0 && at < rows )
+         {
+            places.insert( at );
+         }
+      }
+      const std::vector<double> loading = ramp( rows );
+      for ( const auto& off : offs )
+      {
+         for ( const int at : places )
+         {
+            for ( const double small : { 0.0, 1.0e-20, 1.0e-12, 1.0e-8, 1.0e-6, 1.0e-4, 1.0e-2 } )
+            {
+               Uniform mat( rows, off[0], 2.0, off[1] );
+               mat.ca.values[1][at]               = small;
+               const std::vector<double> expected = pivotingSolve( mat.ca, loading );
+               // Some of these are (nearly) singular:  there is no solution to compare with
+               double                    greatest = 0.0;
+               for ( const double value : expected )
+               {
+                  greatest = std::isfinite( value ) ? std::max( greatest, std::abs( value ) ) : 1.0e300;
+               }
+               if ( greatest > 1.0e3 )
+               {
+                  continue;
+               }
+               std::ostringstream what;
+               what << "rows " << rows << " at " << at << " diagonal " << small << " off " << off[0] << " " << off[1];
+               expectSolution( mat, loading, expected, what.str() );
+               if ( HasFailure() )
+               {
+                  return;
+               }
+            }
+         }
+      }
+   }
+}
+
+// A row of zeros:  no pivoting helps, so the concentrations stay
+TEST_F( TestUSTridiagStepper, ASingularMatrixKeepsTheConcentrations )
+{
+   for ( const int rows : { 3, 251 } )
+   {
+      for ( const int at : { 0, 1, rows - 1 } )
+      {
+         Uniform mat( rows, 0.1, 1.0, 0.1 );
+         for ( int dd = 0; dd < 3; dd++ )
+         {
+            mat.ca.values[dd][at] = 0.0;
+         }
+         const std::vector<double> loading = ramp( rows );
+
+         US_TridiagStepper         constant( rows, -1 );
+         constant.set_conc( loading.data() );
+         constant.set_constant( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+         EXPECT_FALSE( constant.step() );
+         EXPECT_EQ( greatestDifference( loading, constant.conc() ), 0.0 ) << "rows " << rows << " at " << at;
+
+         US_TridiagStepper varying( rows, -1 );
+         varying.set_conc( loading.data() );
+         varying.set_varying( mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data(), mat.ca.rows_ptr.data(), mat.cb.rows_ptr.data() );
+         EXPECT_FALSE( varying.step( 0.5 ) );
+         EXPECT_EQ( greatestDifference( loading, varying.conc() ), 0.0 ) << "rows " << rows << " at " << at;
+      }
+   }
+}
+
+// The matrix kept for pivoting serves every constant step, also between
+//  varying steps
+TEST_F( TestUSTridiagStepper, PivotingStepsRepeatAndAlternate )
+{
+   const int rows = 100;
+   Uniform   bad( rows, 0.3, 2.0, 0.3 );
+   bad.ca.values[1][rows - 1] = 1.0e-20;
+   Uniform             good( rows, 0.1, 1.0, 0.1 );
+
+   US_TridiagStepper   stepper( rows, -1 );
+   std::vector<double> expected = ramp( rows );
+   stepper.set_conc( expected.data() );
+   stepper.set_constant( bad.ca.rows_ptr.data(), bad.cb.rows_ptr.data() );
+   stepper.set_varying( good.ca.rows_ptr.data(), good.cb.rows_ptr.data(), good.ca.rows_ptr.data(), good.cb.rows_ptr.data() );
+   for ( int step = 0; step < 5; step++ )
+   {
+      expected = pivotingSolve( bad.ca, expected );
+      EXPECT_TRUE( stepper.step() );
+      EXPECT_EQ( stepper.last_method(), Method::Pivoting );
+      ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-12 * greatestValue( expected ) ) << "constant, step " << step;
+      expected = pivotingSolve( good.ca, expected );
+      EXPECT_TRUE( stepper.step( 0.5 ) );
+      ASSERT_LT( greatestDifference( expected, stepper.conc() ), 1.0e-12 * greatestValue( expected ) ) << "varying, step " << step;
    }
 }

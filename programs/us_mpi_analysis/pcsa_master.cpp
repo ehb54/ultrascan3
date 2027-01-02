@@ -1602,6 +1602,7 @@ double US_MPI_Analysis::alpha_scan()
          v_xnsq             = sim_vals.xnormsq;
          nisols             = solvesim->last_nsolutes();
          active_seed        = solvesim->last_active();
+         DbgLv( 1 ) << "ASCN: columns kept" << nisols << "of" << mrec.isolutes.size();
       }
 
       else

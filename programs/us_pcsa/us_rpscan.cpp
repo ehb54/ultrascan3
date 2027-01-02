@@ -8,6 +8,7 @@
 #include "us_pcsa.h"
 #include "us_settings.h"
 #include "us_sleep.h"
+#include <QMessageBox>
 #include <qwt_scale_draw.h>
 #include <qwt_scale_widget.h>
 
@@ -17,6 +18,8 @@ US_RpScan::US_RpScan( QList< US_SolveSim::DataSet* >&dsets,
    : US_WidgetsDialog( p, Qt::WindowFlags() ), dsets( dsets ), mrec( mr ), nthr( thr ),
    alpha( alf )
 {
+   nalpha          = 0;
+   alpha_in        = alpha;
    alpha           = 0.0;
 
 DbgLv(1) << "TRP:  RpScan IN";
@@ -255,20 +258,10 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
 
          if ( ja == 0 )
          {  // For the first one do a full compute and save the A,B matrices
-            US_SolveSim::Simulation sim_vals;
-            sim_vals.alpha     = calpha;
-            sim_vals.noisflag  = 0;
-            sim_vals.dbg_level = 0;
-            sim_vals.zsolutes  = mrec.isolutes;
-
-            US_SolveSim* solvesim = new US_SolveSim( dsets, 0, false );
-
-            solvesim->calc_residuals( 0, 1, sim_vals, true,
-                  &sv_nnls_a, &sv_nnls_b );
-
-            v_vari             = sim_vals.variance;
-            v_xnsq             = sim_vals.xnormsq;
-            nisols             = solvesim->last_nsolutes();
+            if ( !first_fit( v_vari, v_xnsq, nisols ) )
+            {
+               return;
+            }
          }
 
          else
@@ -306,22 +299,12 @@ DbgLv(1) << "a v x" << calpha << v_vari << v_xnsq;
       sv_nnls_b.clear();
 
       // Run a complete model computation to get the A,B matrices
-      US_SolveSim::Simulation sim_vals;
-      calpha             = alphas[ 0 ];
-      sim_vals.alpha     = calpha;
-      sim_vals.noisflag  = 0;
-      sim_vals.dbg_level = 0;
-      sim_vals.zsolutes  = mrec.isolutes;
+      int nnls_cols = 0;
+      if ( !first_fit( v_vari, v_xnsq, nnls_cols ) )
+      {
+         return;
+      }
 
-      US_SolveSim* solvesim = new US_SolveSim( dsets, 0, false );
-
-      solvesim->calc_residuals( 0, 1, sim_vals, true, &sv_nnls_a, &sv_nnls_b );
-
-      const int nnls_cols = solvesim->last_nsolutes();
-      v_vari        = sim_vals.variance;
-      v_xnsq        = sim_vals.xnormsq;
-qDebug() << "A0: alpha" << calpha << "vari xnsq" << v_vari << v_xnsq
- << "ncsols" << sim_vals.zsolutes.size();;
       varias[ 0 ]   = v_vari;
       xnorms[ 0 ]   = v_xnsq;
       nasubm        = 1;
@@ -431,6 +414,50 @@ DbgLv(1) << "Log-varia Log-xnorm" << lgv << lgx << "vscl xscl" << vscl << xscl;
    qApp->processEvents();
 
    plot_data();
+}
+
+// Fit the first alpha and save the A,B matrices that the other alphas use.
+//  With no solute left after the cutoffs there is nothing to scan:  the scan
+//  is then stopped, the user is told, and false is returned.
+bool US_RpScan::first_fit( double& variance, double& xnormsq, int& ncols )
+{
+   US_SolveSim::Simulation sim_vals;
+   sim_vals.alpha     = alphas[0];
+   sim_vals.noisflag  = 0;
+   sim_vals.dbg_level = 0;
+   sim_vals.zsolutes  = mrec.isolutes;
+
+   US_SolveSim solvesim( dsets, 0, false );
+   solvesim.calc_residuals( 0, 1, sim_vals, true, &sv_nnls_a, &sv_nnls_b );
+
+   variance = sim_vals.variance;
+   xnormsq  = sim_vals.xnormsq;
+   ncols    = solvesim.last_nsolutes();
+   DbgLv( 1 ) << "A0: alpha" << alphas[0] << "vari xnsq" << variance << xnormsq << "ncols" << ncols;
+
+   if ( ncols > 0 )
+   {
+      return true;
+   }
+
+   sv_nnls_a.clear();
+   sv_nnls_b.clear();
+   alphas.clear();
+   varias.clear();
+   xnorms.clear();
+   nalpha = 0;
+   alpha  = alpha_in;
+   le_selalpha->setText( QString::number( alpha ) );
+   dataPlotClear( data_plot1 );
+   data_plot1->replot();
+   b_progress->reset();
+   QApplication::restoreOverrideCursor();
+
+   const QString msg = tr( "No solute of this model gives enough signal for a fit, so the alpha scan was stopped. "
+                           "Choose another model or check the data." );
+   le_stattext->setText( msg );
+   QMessageBox::warning( this, tr( "Alpha Scan Stopped" ), msg );
+   return false;
 }
 
 // Plot the data
@@ -609,6 +636,11 @@ DbgLv(1) << "TRP:H3: x1,y1,x2,y2" << xl3p1 << yl3p1 << yl3p2 << yl3p2;
 // Handle a mouse click near to a curve point location
 void US_RpScan::mouse( const QPointF& p )
 {
+   if ( alphas.isEmpty() ) // No scan points to pick from
+   {
+      return;
+   }
+
    double xloc    = p.x();
    double yloc    = p.y();
    double xcurv;
@@ -776,7 +808,9 @@ qDebug() << "AA:    ntotal" << ntotal << "varisum" << variance;
 qDebug() << "AA: alpha" << alpha << "vari xnsq" << variance << xnormsq
  << "ncsols" << ncsols;
 int mm = npoints / 2;
-qDebug() << "AA: mm=" << mm << "a[m] b[m] s[m]" << (*psv_nnls_a)[mm]
-   << (*psv_nnls_b)[mm] << simdat[mm];
+if ( mm < psv_nnls_a->size() && mm < psv_nnls_b->size() && mm < simdat.size() )
+{
+   qDebug() << "AA: mm=" << mm << "a[m] b[m] s[m]" << ( *psv_nnls_a )[mm] << ( *psv_nnls_b )[mm] << simdat[mm];
+}
 }
 

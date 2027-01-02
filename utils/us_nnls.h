@@ -31,6 +31,11 @@
     aligned with \c us_calc_fp.h), so results are strictly cross-ISA
     bit-identical across all backends.
 
+    Columns that are proportional to within about 1e-8 can be exchanged or
+    dropped when the residual is the same to rounding:  either one of them
+    may then get all the weight, and the individual values of x for them
+    carry no information.
+
     Instead of pointers for working space, \c nullptr can be given to let
     the solver allocate and free the required memory.
 */

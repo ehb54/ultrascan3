@@ -740,4 +740,74 @@ TEST_F( TestUSAstfemRsaThreads, ReportsEachTimeStepToAReceiver )
    EXPECT_NEAR( speeds.back(), exp.rpm, 1 );
    EXPECT_EQ( firstDifference( values( rdata ), expected ), -1 );
 }
+
+// A movie that is stopped reports the time of the last completed step, not
+//  that of the end of the acceleration or of the speed step
+TEST_F( TestUSAstfemRsaThreads, AStoppedMovieReportsTheLastCompletedStep )
+{
+   const Experiment& exp = experiments[0];
+   for ( const bool accel : { true, false } )
+   {
+      for ( const bool simout : { false, true } )
+      {
+         SCOPED_TRACE( QString( "accel %1, simout %2" ).arg( accel ).arg( simout ).toStdString() );
+         US_Model                model = makeModel( exp );
+         US_SimulationParameters sp;
+         US_DataIO::RawData      rdata;
+         setup( exp, sp, rdata );
+
+         US_Astfem_RSA astfem( model, sp );
+         astfem.set_movie_flag( true );
+         astfem.set_simout_flag( simout );
+
+         // The rotor accelerates in 1-second steps, for less than 150 seconds.
+         //  The stop is seen after the step that follows the request.
+         std::vector<double> times;
+         int                 steps    = 0;
+         int                 stop_at  = 0; // Steps done when the stop was asked for
+         double              expected = 0.0;
+         QObject::connect( &astfem, &US_Astfem_RSA::current_speed, &astfem, [&steps]( int ) { steps++; } );
+         QObject::connect( &astfem,
+                           &US_Astfem_RSA::new_time,
+                           &astfem,
+                           [&]( double time )
+                           {
+                              times.push_back( time );
+                              if ( stop_at > 0 || ( accel ? times.size() < 5 : time < 500.0 ) )
+                              {
+                                 return;
+                              }
+                              stop_at  = steps;
+                              expected = accel ? time + 1.0 : 2.0 * time - times[times.size() - 2];
+                              astfem.setStopFlag( true );
+                           } );
+         ASSERT_EQ( astfem.calculate( rdata ), 1 );
+
+         ASSERT_GT( stop_at, 0 );
+         EXPECT_EQ( steps, stop_at + 1 );
+         EXPECT_NEAR( times.back(), expected, 1.0e-9 );
+         EXPECT_LT( times.back(), rdata.scanData.last().seconds );
+         if ( accel )
+         {
+            EXPECT_EQ( times.back(), static_cast<double>( steps ) );
+         }
+      }
+   }
+}
+
+// Without a stop, a movie ends at the end of the speed step
+TEST_F( TestUSAstfemRsaThreads, AMovieEndsAtTheEndOfTheSpeedStep )
+{
+   US_Model                model = makeModel( experiments[0] );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      rdata;
+   setup( experiments[0], sp, rdata );
+
+   US_Astfem_RSA astfem( model, sp );
+   astfem.set_movie_flag( true );
+   double last = 0.0;
+   QObject::connect( &astfem, &US_Astfem_RSA::new_time, &astfem, [&last]( double time ) { last = time; } );
+   ASSERT_EQ( astfem.calculate( rdata ), 0 );
+   EXPECT_GE( last, rdata.scanData.last().seconds );
+}
 #endif

@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include <QVector>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -302,6 +303,56 @@ TEST_F( TestUSSolveSimNnlsNoise, ReturnsActiveColumns )
          3, QVector<int>( 1, NSCANS ), QVector<int>( 1, NPOINTS ), 0, NTOTAL, awork, bwork, xvec, tivec, rivec, nullptr, &active ),
       0 );
    EXPECT_TRUE( active.isEmpty() );
+}
+
+// A canceled solve returns 3 and changes neither its inputs nor its outputs,
+//  also without columns
+TEST_F( TestUSSolveSimNnlsNoise, CanceledBeforeTheStartLeavesTheInputs )
+{
+   const QVector<double>   data = makeData( 0.02, 0.03, 0.002, 5 );
+   const std::atomic<bool> abort_flag( true );
+
+   const auto              check = [&]( const auto& columns, const auto& rhs, const int ncolumns )
+   {
+      for ( int noisflag = 0; noisflag <= 3; noisflag++ )
+      {
+         SCOPED_TRACE( QString( "noisflag %1, %2 columns" ).arg( noisflag ).arg( ncolumns ).toStdString() );
+         auto            awork = columns;
+         auto            bwork = rhs;
+         auto            xvec  = columns;
+         QVector<double> tivec( NPOINTS, 7.0 );
+         QVector<double> rivec( NSCANS, 7.0 );
+         QVector<int>    active = { 99 };
+         xvec.resize( ncolumns );
+         const auto xbefore = xvec;
+         EXPECT_EQ( US_SolveSim::nnls_noise( noisflag,
+                                             QVector<int>( 1, NSCANS ),
+                                             QVector<int>( 1, NPOINTS ),
+                                             ncolumns,
+                                             NTOTAL,
+                                             awork,
+                                             bwork,
+                                             xvec,
+                                             tivec,
+                                             rivec,
+                                             &abort_flag,
+                                             &active ),
+                    3 );
+         EXPECT_TRUE( active.isEmpty() );
+         EXPECT_EQ( awork, columns );
+         EXPECT_EQ( bwork, rhs );
+         EXPECT_EQ( xvec, xbefore );
+         EXPECT_EQ( tivec, QVector<double>( NPOINTS, 7.0 ) );
+         EXPECT_EQ( rivec, QVector<double>( NSCANS, 7.0 ) );
+      }
+   };
+
+   const QVector<float> famat( amat.begin(), amat.end() );
+   const QVector<float> fdata( data.begin(), data.end() );
+   check( amat, data, nsolutes );
+   check( QVector<double>(), data, 0 );
+   check( famat, fdata, nsolutes );
+   check( QVector<float>(), fdata, 0 );
 }
 
 TEST_F( TestUSSolveSimNnlsNoise, SolutionIsOptimalForProjectedProblem )
