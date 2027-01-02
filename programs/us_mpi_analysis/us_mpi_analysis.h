@@ -625,8 +625,15 @@ class US_MPI_Analysis : public QObject
                                                  QVector< US_ModelRecord >& );
         void                   clean_mrecs( QVector<US_ModelRecord>& ) const;
         double  alpha_scan          ( void );
-        void apply_alpha( const double, QVector<double>*, QVector<double>*, const int, const int, const int, double&, double& )
-           const;
+        void                   apply_alpha( const double,
+                                            QVector<double>*,
+                                            QVector<double>*,
+                                            const int,
+                                            const int,
+                                            const int,
+                                            double&,
+                                            double&,
+                                            QVector<int>* = nullptr ) const;
         QString shorter_filename    ( const QString );
 
 

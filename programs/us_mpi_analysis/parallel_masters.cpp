@@ -1,6 +1,7 @@
 #include "mpi.h"
 #include "us_math2.h"
 #include "us_mpi_analysis.h"
+#include "us_mpi_mc_timing.h"
 #include "us_settings.h"
 #include "us_sleep.h"
 
@@ -548,12 +549,17 @@ void US_MPI_Analysis::time_mc_iterations()
    }
 
    // Now do bulk of test to see if nearing allowed time
-   const QDateTime currTime        = QDateTime::currentDateTime();
-   const int       mins_so_far     = ( startTime.secsTo( currTime ) + 59 ) / 60;
-   const int       mins_left_allow = max_walltime - mins_so_far;
-   int mc_iters_left   = ( mins_left_allow * mc_iteration ) / mins_so_far;
-   mc_iters_left       = ( mc_iters_left / mgroup_count ) * mgroup_count;
-   const int mc_iters_estim        = mc_iteration + mc_iters_left;
+   const QDateTime             currTime = QDateTime::currentDateTime();
+   const US_MPI_McTimeEstimate est =
+      us_mpi_mc_time_estimate( startTime.secsTo( currTime ), max_walltime, mc_iteration, mc_iterations, mgroup_count );
+   if ( !est.valid )
+   {
+      return; // Too little elapsed time (or clock stepped back) to estimate remaining MC iterations
+   }
+   const int mins_so_far     = est.mins_so_far;
+   const int mins_left_allow = est.mins_left_allow;
+   const int mc_iters_left   = est.mc_iters_left;
+   const int mc_iters_estim  = est.mc_iters_estim;
    if ( show_mcit )
    {
       DbgLv( 0 ) << "TMI: NEAR-ALLOW_TIME test: mins_so_far max_wt mins_left_allow" << mins_so_far << max_walltime
@@ -562,13 +568,11 @@ void US_MPI_Analysis::time_mc_iterations()
                  << mc_iterations;
    }
 
-   if ( mc_iters_estim < mc_iterations  &&  mc_iters_left < 4 )
+   if ( est.reduce )
    {  // In danger of exceeding allowed time:   reduce MC iterations
-      const int old_mciters = mc_iterations;
-      mc_iterations       = qMax( mc_iteration, mc_iters_estim - 2 );
-      int ac_iters_left   = mc_iterations - mc_iteration;
-      ac_iters_left       = ( ac_iters_left / mgroup_count ) * mgroup_count;
-      mc_iterations       = mc_iteration + ac_iters_left;
+      const int old_mciters   = mc_iterations;
+      const int ac_iters_left = est.ac_iters_left;
+      mc_iterations           = est.mc_iterations;
 
       const QString msg = tr( "MC Iterations reduced from %1 to %2, "
                               "due to max. time restrictions." )

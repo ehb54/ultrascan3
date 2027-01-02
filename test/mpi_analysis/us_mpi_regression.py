@@ -687,6 +687,21 @@ FEATURE_CASES = {
     "feature_invalid_step": input_case(
         "ga_np2", params=dict(GA_PARAMS, debug_text="s_step=-1"),
         expect={"abort": "s_step"}),
+    # PCSA alpha scan (tikreg_option=2) exercises alpha_scan(), apply_alpha(),
+    # and sequential warm-starting, both without and with column cuts.
+    "feature_pcsa_alpha_scan": input_case(
+        "pcsa_sl", debug_log=True,
+        params=lambda p: dict(p, tikreg_option="2", debug_level="1"),
+        expect={"finite": True,
+                # Every column of the model is kept
+                "log": r"(?s)columns kept (\d+) of \1\b.*tikr: alpha 0\.555\b"}),
+    "feature_pcsa_alpha_scan_cut": input_case(
+        "pcsa_sl", debug_log=True,
+        params=lambda p: dict(p, tikreg_option="2", debug_level="1",
+                              debug_text="rmsCutoff=0.5"),
+        expect={"finite": True,
+                # Fewer columns are kept than the model has
+                "log": r"(?s)columns kept (\d+) of (?!\1\b)\d+.*tikr: alpha 0\.555\b"}),
 }
 INPUT_CASES.update(FEATURE_CASES)
 

@@ -264,28 +264,48 @@ TEST( MemLimitRules, AllowedCapacity )
    EXPECT_EQ( US_MPI_MemLimit::fit_shared_memory( 8000 * MB, 1000 * MB ), 900 * MB );
 }
 
-// The estimate of the 2DSA fit control:  17.2 MB, and 2.28 times the bytes of
-//  the simulations of the solutes, four data vectors and the noise terms
+// The estimate of the 2DSA fit control:  17.2 MB, 2.28 times the bytes of
+//  the simulations of the solutes, four data vectors and the noise terms,
+//  plus lazy-QR Q_P scratch (min(solutes, 64) + 2 double columns)
 TEST( MemLimitRules, SolveBytes )
 {
    const double fixed = 17.20 * MB;
+   const double qr96  = 100000.0 * ( 64 + 2 ) * 8;
    EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 0, 0, 0 ), fixed, 1.0 );
    // 200 scans of 500 points, 96 solutes, TI noise:  101 vectors
-   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1 ), fixed + 2.28 * 100000.0 * 101 * 8, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1 ), fixed + 2.28 * 100000.0 * 101 * 8 + qr96, 1.0 );
    EXPECT_GT( US_MPI_MemLimit::solve_bytes( 100000, 96, 3 ), US_MPI_MemLimit::solve_bytes( 100000, 96, 1 ) );
    EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( -5, -5, -1 ), fixed, 1.0 );
 }
 
 // Float simulations and the float NNLS halve their parts of the factor:
-//  2.28 = 1 (A matrix) + 1 (simulations) + 0.28 (the rest)
+//  2.28 = 1 (A matrix) + 1 (simulations) + 0.28 (the rest); lazy-QR Q_P scratch stays in double
 TEST( MemLimitRules, SolveBytesInFloatModes )
 {
    const double fixed = 17.20 * MB;
    const double data  = 100000.0 * 101 * 8; // 200 x 500 readings, 96 solutes, TI noise
+   const double qr96  = 100000.0 * ( 64 + 2 ) * 8;
    EXPECT_EQ( US_MPI_MemLimit::solve_bytes( 100000, 96, 1, false, false ), US_MPI_MemLimit::solve_bytes( 100000, 96, 1 ) );
-   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, true, false ), fixed + 1.78 * data, 1.0 );
-   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, false, true ), fixed + 1.78 * data, 1.0 );
-   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, true, true ), fixed + 1.28 * data, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, true, false ), fixed + 1.78 * data + qr96, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, false, true ), fixed + 1.78 * data + qr96, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 100000, 96, 1, true, true ), fixed + 1.28 * data + qr96, 1.0 );
+}
+
+// Lazy-QR Q_P scratch: r, v, and up to 64 active Q columns, typically, in double
+TEST( MemLimitRules, SolveBytesIncludesLazyQrScratch )
+{
+   const double fixed = 17.20 * MB;
+   // readings == 0 or solutes == 0 adds no Q_P scratch
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 0, 16, 1 ), fixed, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 1000, 0, 1 ), fixed + 2.28 * 1000.0 * 5 * 8, 1.0 );
+   // Small solutes (< 64):  every column may be active
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 1000, 10, 1 ), fixed + 2.28 * 1000.0 * 15 * 8 + 1000.0 * 12 * 8, 1.0 );
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 1000, 63, 1 ), fixed + 2.28 * 1000.0 * 68 * 8 + 1000.0 * 65 * 8, 1.0 );
+   // Large solutes (> 64):  the estimate stops at 64 active Q columns
+   EXPECT_NEAR( (double) US_MPI_MemLimit::solve_bytes( 1000, 100, 1 ), fixed + 2.28 * 1000.0 * 105 * 8 + 1000.0 * 66 * 8, 1.0 );
+   // Float mode keeps Q_P scratch in double
+   EXPECT_NEAR(
+      (double) US_MPI_MemLimit::solve_bytes( 1000, 10, 1, true, true ), fixed + 1.28 * 1000.0 * 15 * 8 + 1000.0 * 12 * 8, 1.0 );
 }
 
 // The cache and the peak times the margin stay below 75 % of the limit

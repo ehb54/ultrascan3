@@ -1,15 +1,16 @@
 //! \file us_calc_fp.h
-//! \brief Floating-point policy of the calculations (us_calc_*.cpp).
+//! \brief Floating-point policy of the calculations (us_calc_*.cpp, us_nnls.cpp).
 //!
-//! Every us_calc source file includes this.  Compilers may fuse a multiply
-//! and an add into one instruction (FMA), which rounds once instead of
-//! twice; where they do depends on the compiler, the target and the shape
+//! Every us_calc source file and us_nnls.cpp include this.  Compilers may fuse
+//! a multiply and an add into one instruction (FMA), which rounds once instead
+//! of twice; where they do depends on the compiler, the target and the shape
 //! of the surrounding code.  These files turn this contraction off, so the
 //! basic arithmetic of the calculations does not depend on it.
 //! utils/CMakeLists.txt also sets -ffp-contract=off on them; qmake builds
 //! rely on these pragmas alone.  Shown on macOS arm64 (clang), Linux x86_64
-//! (GCC) and Windows x64 (MSVC); not shown on builds that contract by
-//! default, such as GCC on aarch64 or -march=native.  pow, exp, log and
+//! (GCC) and Windows x64 (MSVC); not shown on GCC on aarch64.  With
+//! -march=native and -flto (GCC, x86_64) it was checked on us_nnls.cpp only,
+//! not on the us_calc_*.cpp files.  pow, exp, log and
 //! sqrt come from each platform's math library, so results that use them
 //! can still differ between platforms in the last bits.
 #ifndef US_CALC_FP_H

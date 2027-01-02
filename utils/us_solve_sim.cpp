@@ -4,9 +4,12 @@
 #include "us_debug_text.h"
 #include "us_math2.h"
 #include "us_memory.h"
+#include "us_nnls.h"
 #include "us_settings.h"
 #include "us_util.h"
 #include <cmath>
+#include <type_traits>
+#include <utility>
 //#include "us_gui_settings.h"
 
 // Define level-conditioned debug print that includes thread/processor
@@ -193,6 +196,16 @@ static QVector<double> as_doubles( const QVector<float>& vals )
    }
 
    return dvals;
+}
+
+static void move_or_convert_doubles( QVector<double>& dst, QVector<double>& src )
+{
+   dst = std::move( src );
+}
+
+static void move_or_convert_doubles( QVector<double>& dst, QVector<float>& src )
+{
+   dst = as_doubles( src );
 }
 
 // Flag from debug text that the NNLS of calc_residuals is in float precision
@@ -598,6 +611,9 @@ void US_SolveSim::calc_residuals( int offset, int dataset_count, Simulation& sim
    bool padAB, QVector< double >* ASave, QVector< double >* BSave,
    QVector< double >* NSave )
 {
+   last_active_.clear(); // No stale indices if this fit ends before its NNLS
+   last_nsolutes_ = 0;
+
    if ( nnlsfloat )
    {
       calc_residuals_t<float>( offset, dataset_count, sim_vals, padAB, ASave, BSave, NSave );
@@ -1101,10 +1117,9 @@ DbgLv(1) << "CR: NNLS A filled cc" << cc << nsolutes;
           attr_z     =   stype        & 7;
           smask      = stype;
       }
-DbgLv(1) << "CR: attr_ x,y,z" << attr_x << attr_y << attr_z << stype << smask
- << "use_zsol" << use_zsol;
+      DbgLv( 1 ) << "CR: attr_ x,y,z" << attr_x << attr_y << attr_z << stype << smask << "use_zsol" << use_zsol;
 
-      if ( ! use_zsol )
+      if ( !use_zsol && !sim_vals.solutes.isEmpty() )
       {
          zcomponent.vbar20          = data_sets[ 0 ]->vbar20;
          set_comp_attr( zcomponent, sim_vals.solutes[ 0 ], attr_z );
@@ -1640,7 +1655,8 @@ if ( calc_ti || calc_ri )
    DbgLv( 1 ) << "  noise NNLS: noisflag" << noisflag << "nscans npoints" << dscans << dpoints << "nsolutes narows" << nsolutes
               << narows;
 
-   int nnlsrc = nnls_noise( noisflag, dscans, dpoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort );
+   int nnlsrc =
+      nnls_noise( noisflag, dscans, dpoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, &abort, &last_active_ );
 
    if ( nnlsrc == 1 )
    { // Iteration limit:  concentrations are feasible, but not optimal
@@ -1667,23 +1683,39 @@ if ( calc_ti || calc_ri )
    else
    {  // No TI or RI noise
       if ( abort ) return;
-DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
+      DbgLv( 2 ) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 
-      if ( ASave != NULL  &&  BSave != NULL )
+      const bool save_ab        = ( ASave != nullptr && BSave != nullptr );
+      const bool save_ab_before = save_ab && std::is_same<T, double>::value && !US_Nnls::preserves_inputs();
+
+      if ( save_ab )
       {
-         narows    = tikreg ? ( ntotal + nsolutes ) : ntotal;
-         navals    = narows * nsolutes;
+         narows = tikreg ? ( ntotal + nsolutes ) : ntotal;
+         navals = narows * nsolutes;
          nnls_a.resize( navals );
-         sv_nnls_a = as_doubles( nnls_a );
-         sv_nnls_b = as_doubles( nnls_b );
-         DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
+         if ( save_ab_before )
+         {
+            sv_nnls_a = as_doubles( nnls_a );
+            sv_nnls_b = as_doubles( nnls_b );
+            DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
+         }
       }
 
       if ( nsolutes > 0 )
       {
          //DebugTime("BEG:clcr-nl");
-         int nnlsrc = US_Math2::nnls(
+         int nnlsrc = US_Nnls::solve(
             nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, &abort );
+         if ( nnlsrc == 0 )
+         {
+            for ( int cc = 0; cc < nsolutes; cc++ )
+            {
+               if ( nnls_x[cc] > T( 0 ) )
+               {
+                  last_active_.append( cc );
+               }
+            }
+         }
          //DebugTime("END:clcr-nl");
 
          if ( nnlsrc == 1 )
@@ -1701,12 +1733,20 @@ DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 
       if ( abort ) return;
 
+      if ( save_ab && !save_ab_before )
+      { // Save after solve (moving when T == double) so peak RSS stays 1x A
+         move_or_convert_doubles( sv_nnls_a, nnls_a );
+         move_or_convert_doubles( sv_nnls_b, nnls_b );
+         DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
+      }
+
       if ( signal_wanted )
          emit work_progress( kstodo );     // Report no-noise NNLS steps done
       // Note:  ti_noise and ri_noise are already zero
 
    }  // End of core calculations
 
+   last_nsolutes_  = nsolutes;
    sim_vals.maxrss = US_Memory::rss_max( sim_vals.maxrss );
 //DbgLv(1) << "   CR:na  rss now,max" << US_Memory::rss_now() << sim_vals.maxrss;
 DbgLv(1) << "   CR:na  rss now,max" << US_Memory::rss_now() << sim_vals.maxrss
@@ -2228,8 +2268,13 @@ static int nnls_noise_t( const int                noisflag,
                          QVector<T>&              nnls_x,
                          QVector<double>&         tinvec,
                          QVector<double>&         rinvec,
-                         const std::atomic<bool>* abort_flag )
+                         const std::atomic<bool>* abort_flag,
+                         QVector<int>*            out_active = nullptr )
 {
+   if ( out_active != nullptr )
+   {
+      out_active->clear();
+   }
    const bool calc_ti = ( ( noisflag & 1 ) != 0 );
    const bool calc_ri = ( ( noisflag & 2 ) != 0 );
    const int  ndsets  = nscans.size();
@@ -2291,8 +2336,18 @@ static int nnls_noise_t( const int                noisflag,
    int rc = 0;
    if ( nsolutes > 0 )
    {
-      rc = US_Math2::nnls(
+      rc = US_Nnls::solve(
          nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
+      if ( out_active != nullptr && rc == 0 )
+      {
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            if ( nnls_x[cc] > T( 0 ) )
+            {
+               out_active->append( cc );
+            }
+         }
+      }
    }
 
    // Noise is the data mean less the mean of the fitted simulations
@@ -2308,6 +2363,10 @@ static int nnls_noise_t( const int                noisflag,
             /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
             if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
             {
+               if ( out_active != nullptr )
+               {
+                  out_active->clear();
+               }
                return 3;
             }
             tinoi -= nnls_x[cc] * lbars[static_cast<size_t>( cc ) * ntinois];
@@ -2329,6 +2388,10 @@ static int nnls_noise_t( const int                noisflag,
             /* Quit, Return code doesn't matter since calling function also returns without reading anything*/
             if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
             {
+               if ( out_active != nullptr )
+               {
+                  out_active->clear();
+               }
                return 3;
             }
             rinoi -= nnls_x[cc] * ltils[static_cast<size_t>( cc ) * nrinois];
@@ -2351,9 +2414,11 @@ int US_SolveSim::nnls_noise( const int                noisflag,
                              QVector<double>&         nnls_x,
                              QVector<double>&         tinvec,
                              QVector<double>&         rinvec,
-                             const std::atomic<bool>* abort_flag )
+                             const std::atomic<bool>* abort_flag,
+                             QVector<int>*            out_active )
 {
-   return nnls_noise_t( noisflag, nscans, npoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, abort_flag );
+   return nnls_noise_t(
+      noisflag, nscans, npoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, abort_flag, out_active );
 }
 
 // (A, B and the concentrations in float precision)
@@ -2367,9 +2432,11 @@ int US_SolveSim::nnls_noise( const int                noisflag,
                              QVector<float>&          nnls_x,
                              QVector<double>&         tinvec,
                              QVector<double>&         rinvec,
-                             const std::atomic<bool>* abort_flag )
+                             const std::atomic<bool>* abort_flag,
+                             QVector<int>*            out_active )
 {
-   return nnls_noise_t( noisflag, nscans, npoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, abort_flag );
+   return nnls_noise_t(
+      noisflag, nscans, npoints, nsolutes, narows, nnls_a, nnls_b, nnls_x, tinvec, rinvec, abort_flag, out_active );
 }
 
 // Variance and concentrations of a few solutes from the normal equations

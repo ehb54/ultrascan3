@@ -26,6 +26,7 @@ typedef struct work_packet_pc_s
    int     depth;      //!< depth (0->fit, 1->alpha-scan)
    int     state;      //!< state flag (0-3 for READY,RUNNING,COMPLETE,ABORTED)
    int     noisf;      //!< noise flag (0-3 for NONE,TI,RI,BOTH)
+   int                            nnls_cols = -1; //!< fitted A-matrix columns for alpha scan (< 0 uses isolutes.size())
 
    double  str_y;      //!< model start y value
    double  end_y;      //!< model end   y value
@@ -105,6 +106,7 @@ class WorkerThreadPc : public QThread
       int                            nscans   = 0;  // number of scans in experiment
       int                            npoints  = 0;  // number of radius points in experiment
       int                            nsolutes = 0;  // number of input solutes for this task
+      int                            nnls_cols = -1; // fitted A-matrix columns for alpha scan
       int                            noisflag = 0;  // noise flag (0-3 for NONE|TI|RI|BOTH)
       int     dbg_level;     // debug flag
 

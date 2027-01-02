@@ -1,14 +1,15 @@
 //! \file us_worker_pc.cpp
 #include "us_worker_pc.h"
-#include "us_util.h"
-#include "us_settings.h"
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
-#include "us_model.h"
-#include "us_sleep.h"
-#include "us_math2.h"
 #include "us_constants.h"
+#include "us_math2.h"
 #include "us_memory.h"
+#include "us_model.h"
+#include "us_nnls.h"
+#include "us_settings.h"
+#include "us_sleep.h"
+#include "us_util.h"
 
 
 // construct worker thread
@@ -52,6 +53,7 @@ void WorkerThreadPc::define_work( WorkPacketPc& workin )
    thrn        = workin.thrn;
    taskx       = workin.taskx;
    noisflag    = workin.noisf;
+   nnls_cols   = workin.nnls_cols;
    depth       = workin.depth;
    psv_nnls_a  = workin.psv_nnls_a;
    psv_nnls_b  = workin.psv_nnls_b;
@@ -98,6 +100,7 @@ DbgLv(1) << "PC(WT): get_result IN";
    workout.thrn     = thrn;
    workout.taskx    = taskx;
    workout.noisf    = noisflag;
+   workout.nnls_cols = nnls_cols;
    workout.depth    = depth;
 
    workout.isolutes = solutes_i;
@@ -181,7 +184,7 @@ DbgLv(1) << phdr << "sim,res ptCounts" << sim_vals.sim_data.pointCount()
    {  // Alpha scan task:  apply alpha using saved A,B matrices
       int    nscans       = dsets[ 0 ]->run_data.scanCount();
       int    npoints      = dsets[ 0 ]->run_data.pointCount();
-      int    nisols       = solutes_i.size();
+      int    nisols       = ( nnls_cols >= 0 ) ? nnls_cols : solutes_i.size();
       double variance     = 0.0;
       double xnormsq      = 0.0;
       double alpha        = sim_vals.alpha;
@@ -215,72 +218,98 @@ QString phdr = QString( "wAA:%1:%2:" ).arg(taskx).arg(thrn);
    int    narows   = ntotal + nisols;
    int    navals   = narows * nisols;
    int    ncsols   = 0;
-          variance = 0.0;
-          xnormsq  = 0.0;
-   QVector< double > nnls_a( navals );       // Local copy of A matrix
-   QVector< double > nnls_b( narows );       // Local copy of b matrix
-   QVector< double > nnls_x( nisols );       // Local copy of x matrix
-   QVector< double > simdat;                 // Simulation vector
+   variance        = 0.0;
+   xnormsq         = 0.0;
+   QVector<double> nnls_x( nisols, 0.0 ); // Local copy of x matrix
+   QVector<double> simdat;                // Simulation vector
+   double*         x_ptr = nnls_x.data();
+   const double*   a_ptr = nullptr;
+   const double*   b_ptr = nullptr;
+   int             kavl  = 0;
 
-   // Fill local copies of matrices
-   mutex.lock();
-
-   for ( int jj = 0; jj < navals; jj++ )
-      nnls_a[ jj ]    = psv_nnls_a->at( jj );
-
-   for ( int jj = 0; jj < narows; jj++ )
-      nnls_b[ jj ]    = psv_nnls_b->at( jj );
-
-   nnls_x.fill( 0.0, nisols );
-
-int kavl=psv_nnls_a->size();
-   mutex.unlock();
-DbgLv(1) << phdr << " ns np ni na" << nscans << npoints << nisols << narows;
-//for(int jj=0;jj<(narows*2);jj++)
-//{ nnls_a << 0.0; nnls_b << 0.0; nnls_x << 0.0; }
-
-   // Replace alpha in the diagonal of the lower square of A
-   double* a_ptr   = nnls_a.data();
-   double* b_ptr   = nnls_b.data();
-   double* x_ptr   = nnls_x.data();
-   int    dx       = ntotal;
-   int    dinc     = narows + 1;
-DbgLv(1) << phdr << " alpha" << alpha << "dx dinc" << dx << dinc;
-
-   for ( int cc = 0; cc < nisols; cc++, dx += dinc )
+   if ( nisols <= 0 )
    {
-      a_ptr[ dx ]     = alpha;
+      mutex.lock();
+      a_ptr = psv_nnls_a->constData();
+      b_ptr = psv_nnls_b->constData();
+      kavl  = psv_nnls_a->size();
+      mutex.unlock();
+   }
+   else if ( US_Nnls::preserves_inputs() )
+   { // Stream shared read-only A and B with virtual Tikhonov diagonal alpha * I
+      mutex.lock();
+      a_ptr = psv_nnls_a->constData();
+      b_ptr = psv_nnls_b->constData();
+      kavl  = psv_nnls_a->size();
+      mutex.unlock();
+
+      DbgLv( 1 ) << phdr << " ns np ni na" << nscans << npoints << nisols << narows;
+      DbgLv( 1 ) << phdr << " alpha" << alpha;
+      DbgLv( 1 ) << phdr << "pre-nnls";
+      US_Nnls::solve_tikhonov( a_ptr, narows, ntotal, nisols, b_ptr, x_ptr, alpha );
+      DbgLv( 1 ) << phdr << "post-nnls  rss_now" << US_Memory::rss_now();
+   }
+   else
+   { // External _BF_NNLS_ may mutate A and B: use local copies
+      QVector<double> nnls_a( navals );
+      QVector<double> nnls_b( narows );
+
+      mutex.lock();
+
+      for ( int jj = 0; jj < navals; jj++ )
+      {
+         nnls_a[jj] = psv_nnls_a->at( jj );
+      }
+
+      for ( int jj = 0; jj < narows; jj++ )
+      {
+         nnls_b[jj] = psv_nnls_b->at( jj );
+      }
+
+      kavl = psv_nnls_a->size();
+      mutex.unlock();
+      DbgLv( 1 ) << phdr << " ns np ni na" << nscans << npoints << nisols << narows;
+
+      // Replace alpha in the diagonal of the lower square of A
+      double* wa_ptr = nnls_a.data();
+      double* wb_ptr = nnls_b.data();
+      int     dx     = ntotal;
+      int     dinc   = narows + 1;
+      DbgLv( 1 ) << phdr << " alpha" << alpha << "dx dinc" << dx << dinc;
+
+      for ( int cc = 0; cc < nisols; cc++, dx += dinc )
+      {
+         wa_ptr[dx] = alpha;
+      }
+
+      // Compute the X vector using NNLS
+      DbgLv( 1 ) << phdr << "pre-nnls";
+      US_Nnls::solve( wa_ptr, narows, narows, nisols, wb_ptr, x_ptr );
+      DbgLv( 1 ) << phdr << "post-nnls  rss_now" << US_Memory::rss_now();
+      nnls_a.clear();
+      nnls_b.clear();
+      a_ptr = psv_nnls_a->constData();
+      b_ptr = psv_nnls_b->constData();
    }
 
-
-   // Compute the X vector using NNLS
-DbgLv(1) << phdr << "pre-nnls";
-   US_Math2::nnls( a_ptr, narows, narows, nisols, b_ptr, x_ptr );
-
-DbgLv(1) << phdr << "post-nnls  rss_now" << US_Memory::rss_now();
-   nnls_a.clear();                 // Free work A and b matrices
-   nnls_b.clear();
    simdat.fill( 0.0, ntotal );     // Initialize simulation vector
-int ktot=simdat.size();
-DbgLv(1) << phdr << "  simdat fill ktot,kavl,naro" << ktot << kavl << narows
- << "rss_now" << US_Memory::rss_now();
-   double* s_ptr   = simdat.data();
-   a_ptr           = psv_nnls_a->data();
-   b_ptr           = psv_nnls_b->data();
+   int ktot = simdat.size();
+   DbgLv( 1 ) << phdr << "  simdat fill ktot,kavl,naro" << ktot << kavl << narows << "rss_now" << US_Memory::rss_now();
+   double* s_ptr = simdat.data();
 
    // Construct the output solutes and the implied simulation and xnorm-sq
    for ( int cc = 0; cc < nisols; cc++ )
    {
-      double soluval  = x_ptr[ cc ];    // Computed concentration, this solute
+      double soluval = x_ptr[cc]; // Computed concentration, this solute
 
       if ( soluval > 0.0 )
       {
-         xnormsq        += sq( soluval );
-         int    aa       = cc * narows;
+         xnormsq += sq( soluval );
+         int aa = cc * narows;
 
          for ( int kk = 0; kk < ntotal; kk++ )
          {
-            s_ptr[ kk ]    += ( soluval * a_ptr[ aa++ ] );
+            s_ptr[kk] += ( soluval * a_ptr[aa++] );
          }
 
          ncsols++;
@@ -299,8 +328,8 @@ DbgLv(1) << phdr << "    ntot ncsols" << ntotal << ncsols
    variance         /= (double)ntotal;
 DbgLv(1) << phdr << " alpha" << alpha << "vari xnsq" << variance << xnormsq;
 int mm = npoints / 2;
-DbgLv(1) << phdr << " mm=" << mm << "a[m] b[m] s[m]"
- << (*psv_nnls_a)[mm] << (*psv_nnls_b)[mm] << simdat[mm]
- << "rss_now" << US_Memory::rss_now();
+DbgLv( 1 ) << phdr << " mm=" << mm << "a[m] b[m] s[m]" << ( kavl > mm ? ( *psv_nnls_a )[mm] : 0.0 )
+           << ( psv_nnls_b->size() > mm ? ( *psv_nnls_b )[mm] : 0.0 ) << ( simdat.size() > mm ? simdat[mm] : 0.0 ) << "rss_now"
+           << US_Memory::rss_now();
 }
 
