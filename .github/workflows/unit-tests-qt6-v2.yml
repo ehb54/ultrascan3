@@ -57,6 +57,7 @@ jobs:
               - utils/**.hpp
               - utils/CMakeLists.txt
               - programs/us_sim_inputs_gen/**
+              - programs/us_astfem_sim/**
               - programs/us_fematch/**
               - programs/us_autoflow_analysis/**
               - programs/us_reporter_gmp/**

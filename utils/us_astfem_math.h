@@ -91,9 +91,17 @@ class US_UTIL_EXTERN US_AstfemMath
       //! \param target_speed  Speed to reach in this speed step
       //! \param accel_rate    Acceleration rate in rpm for this speed step
       //! \param t             Time to calculate omega2t for
-      //! \returns omega2t     Omega2t at time t
-      static double calc_omega2t( double start_omega2t, double start_speed, double start_time,
-         double target_speed, double accel_rate, double t);
+      //! \param accelerate    Ramp to target_speed at accel_rate; if false, the speed step runs at
+      //!                      target_speed from start_time and accel_rate is ignored
+      //! \returns omega2t     Omega2t at time t, or -1.0 if t precedes start_time or a needed ramp has
+      //!          no positive accel_rate
+      static double      calc_omega2t( double start_omega2t,
+                                       double start_speed,
+                                       double start_time,
+                                       double target_speed,
+                                       double accel_rate,
+                                       double t,
+                                       bool   accelerate = true );
 
       //! \brief Determine if a timestate file holds one-second-interval records
       //! \param tmst_fpath  Full path to timestate file to examine

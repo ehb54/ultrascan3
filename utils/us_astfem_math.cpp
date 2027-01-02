@@ -120,12 +120,30 @@ int US_AstfemMath::writetimestate( const QString&           tmst_fpath,
    int         t_acc = 0;
    if ( simparams.sim )
    {
-      rate = first.acceleration;
-      if ( rate <= 0.0 || first.rotorspeed <= 0 )
+      if ( first.rotorspeed <= 0 )
       {
          return -1;
       }
-      t_acc = qCeil( first.rotorspeed / rate );
+      // Without a simulated ramp the run starts at speed and needs no rate
+      if ( first.acceleration_flag )
+      {
+         if ( first.acceleration <= 0 )
+         {
+            return -1;
+         }
+         rate  = first.acceleration;
+         t_acc = qCeil( first.rotorspeed / rate );
+      }
+      for ( int step = 1; step < nspeed; step++ )
+      {
+         const auto& cur  = simparams.speed_step[step];
+         const auto& prev = simparams.speed_step[step - 1];
+         const bool  ramp = cur.acceleration_flag && cur.rotorspeed != prev.rotorspeed;
+         if ( cur.rotorspeed <= 0 || ( ramp && cur.acceleration <= 0 ) )
+         {
+            return -1;
+         }
+      }
    }
    else
    {
@@ -201,10 +219,22 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
       else
          prvs_speed   = 0.0;
 
+      // A simulated step without a ramp is at its speed from its first second
+      const bool instant = simparams.sim && !sp->acceleration_flag;
+
       if ( step == 0 )
       {
          d1           = 0;
-         rpm         -= rate;
+         if ( instant )
+         {
+            t_acc = 0;
+            rate  = 0.0;
+            rpm   = speed;
+         }
+         else
+         {
+            rpm -= rate;
+         }
       }
       else
       {
@@ -214,16 +244,27 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
 
          d1            = (int)duration_prev + 1;
 
-         if ( simparams.sim == false )
+         if ( instant )
+         {
+            t_acc = 0;
+            rate  = 0.0;
+            rpm   = speed;
+         }
+         else if ( simparams.sim == false )
+         {
             // Use calculated rate when user doesn't know it
-            t_acc       = ( int)qRound( double( qAbs( speed - prvs_speed ) )
-                                        / rate );
+            t_acc = (int) qRound( double( qAbs( speed - prvs_speed ) ) / rate );
+         }
          else
-            // When user knows acceleration rate
-            t_acc       = ( int)qRound( double( qAbs( speed - prvs_speed  ) )
-                                       / sp->acceleration );
+            // When user knows acceleration rate (not needed at an unchanged speed)
+            t_acc = ( speed == prvs_speed ) ? 0 : (int) qRound( double( qAbs( speed - prvs_speed ) ) / sp->acceleration );
 
-         rate        = (double)( speed - prvs_speed ) / (double)t_acc;
+         // Without a ramp the rate is unused here; keeping it lets a later
+         // measured step still derive its ramp duration from it
+         if ( t_acc > 0 )
+         {
+            rate = (double) ( speed - prvs_speed ) / (double) t_acc;
+         }
       }
 
       duration   += ( sp->duration_hours * 3600.0 )
@@ -242,8 +283,12 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
 
          int set_speed  = (int)( qRound( rpm / ss_reso ) * ss_reso );
 
+         // Omega2T integrates from time zero, so the first record adds nothing
          double om1t = rpm * M_PI / 30.0;
-         omega2t    += sq( om1t );
+         if ( ii > 0 )
+         {
+            omega2t += sq( om1t );
+         }
 
          itime       = ii;
          int scanx   = scantimes.indexOf( itime );
@@ -459,8 +504,14 @@ QStringList US_AstfemMath::check_acceleration(
    return results;
 }
 
-double US_AstfemMath::calc_omega2t(
-   double start_omega2t, double start_speed, double start_time, double target_speed, double accel_rate, double t) {
+double US_AstfemMath::calc_omega2t( double start_omega2t,
+                                    double start_speed,
+                                    double start_time,
+                                    double target_speed,
+                                    double accel_rate,
+                                    double t,
+                                    bool   accelerate )
+{
    // if t is equal to start_time return the start omega2t
    if ( qFuzzyCompare(start_time, t) ) {
       return start_omega2t;
@@ -471,28 +522,36 @@ double US_AstfemMath::calc_omega2t(
    }
    constexpr double RPM2RadPS = M_PI / 30.0;  // convert rpm to rad/s
    const double relative_time = t - start_time; // relative time in the speed step [s]
-   // if acceleration is needed, check that accel_rate is not zero
-   if ( qFuzzyCompare(target_speed, start_speed) && qFuzzyCompare(accel_rate, 0.0) ) {
+
+   // Without a ramp the whole step runs at the target speed
+   if ( !accelerate || qFuzzyCompare( target_speed, start_speed ) )
+   {
+      return start_omega2t + sq( target_speed * RPM2RadPS ) * relative_time;
+   }
+   if ( accel_rate <= 0.0 )
+   {
       return -1.0;
    }
-   const double accel_duration = (target_speed - start_speed) / accel_rate; // duration of the acceleration [s]
-   double omega2t = start_omega2t;
+   const double signed_rate    = ( target_speed >= start_speed ) ? accel_rate : -accel_rate;
+   const double accel_duration = qAbs( target_speed - start_speed ) / accel_rate; // [s]
+   const double ramp_t         = qMin( accel_duration, relative_time );
+   double       omega2t        = start_omega2t;
    // For the time T = min(accel_duration, relative_time) the omega2t can be calculated
-   // Integral from 0 to T (start_speed + accel_rate * t)^2 dt
+   // Integral from 0 to T (start_speed + signed_rate * t)^2 dt
    // = Integral from 0 to T (start_speed)^2 dt <- Contribution of the previous speed
-   // + Integral from 0 to T (2 * start_speed * accel_rate * t) dt <- Contribution of the previous speed changing
-   // + Integral from 0 to T (accel_rate * t)^2 dt <- Contribution of the acceleration
+   // + Integral from 0 to T (2 * start_speed * signed_rate * t) dt <- Contribution of the previous speed changing
+   // + Integral from 0 to T (signed_rate * t)^2 dt <- Contribution of the acceleration
 
    // Add the contribution of the previous speed
-   omega2t += sq(start_speed * RPM2RadPS) * qMin(accel_duration, relative_time);
+   omega2t += sq( start_speed * RPM2RadPS ) * ramp_t;
    // Add the contribution of the previous speed changing
-   omega2t += start_speed * RPM2RadPS * accel_rate * RPM2RadPS * sq(qMin(accel_duration, relative_time));
+   omega2t += start_speed * RPM2RadPS * signed_rate * RPM2RadPS * sq( ramp_t );
    // Add the contribution of the acceleration
-   omega2t += sq(accel_rate * RPM2RadPS) * pow(qMin(accel_duration, relative_time), 3) / 3.0;
+   omega2t += sq( signed_rate * RPM2RadPS ) * std::pow( ramp_t, 3 ) / 3.0;
 
    // If the relative time extends beyond the acceleration duration, the omega2t can be calculated
    // Integral from accel_duration to relative_time (target_speed)^2 dt
-   omega2t += sq(target_speed * RPM2RadPS) * qMax(0.0, relative_time - accel_duration);
+   omega2t += sq( target_speed * RPM2RadPS ) * qMax( 0.0, relative_time - accel_duration );
    return omega2t;
 }
 

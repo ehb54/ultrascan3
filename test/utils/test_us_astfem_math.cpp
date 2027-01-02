@@ -4,7 +4,9 @@
 #include "us_convert.h"
 #include "us_math2.h"
 #include "us_model.h"
+#include "us_sim_schedule.h"
 #include "us_simparms.h"
+#include <QTemporaryDir>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -319,4 +321,201 @@ TEST_F( US_AstfemMathTest, LegacyFirstScanMarginMustLeaveAPositiveDuration )
    steps = linearRampStep( 1200, 200, 5 );
    EXPECT_EQ( 0, US_AstfemMath::first_acceleration( steps.first(), rate ) );
    EXPECT_EQ( 0.0, rate );
+}
+
+namespace
+{
+double omegaSquared( double rpm )
+{
+   return sq( rpm * M_PI / 30.0 );
+}
+
+US_SimulationParameters::SpeedProfile simStep( int rpm, int seconds, int accel, bool ramp )
+{
+   US_SimulationParameters::SpeedProfile step;
+   step.duration_hours    = 0;
+   step.duration_minutes  = seconds / 60.0;
+   step.rotorspeed        = rpm;
+   step.set_speed         = rpm;
+   step.acceleration      = accel;
+   step.acceleration_flag = ramp;
+   return step;
+}
+
+US_DataIO::RawData oneScan( int seconds )
+{
+   US_DataIO::RawData data;
+   US_DataIO::Scan    scan;
+   scan.seconds     = seconds;
+   scan.temperature = 20.0;
+   data.scanData << scan;
+   return data;
+}
+
+// Writes the time state of the steps and returns its records
+QVector<US_SimSchedule::Row> writtenRows( const QVector<US_SimulationParameters::SpeedProfile>& steps, bool sim = true )
+{
+   QTemporaryDir           dir;
+   US_SimulationParameters params;
+   params.speed_step                 = steps;
+   params.sim                        = sim;
+   US_DataIO::RawData           data = oneScan( 600 );
+   const QString                path = dir.filePath( "run.time_state.tmst" );
+   QVector<US_SimSchedule::Row> rows;
+   QStringList                  keys, formats;
+   if ( US_AstfemMath::writetimestate( path, params, data ) > 0 )
+   {
+      US_SimSchedule::readRows( path, rows, keys, formats );
+   }
+   return rows;
+}
+
+// RawSpeed and Omega2T are stored as F4
+void expectRow( const US_SimSchedule::Row& row, int time, double rpm, double omega2t )
+{
+   EXPECT_EQ( time, row.time );
+   EXPECT_NEAR( rpm, row.raw_speed, 0.01 ) << "time " << time;
+   EXPECT_NEAR( omega2t, row.omega2t, omega2t * 1.0e-6 ) << "time " << time;
+}
+} // namespace
+
+TEST_F( US_AstfemMathTest, OmegaSquaredTWithoutARampRunsAtTheTargetSpeed )
+{
+   const double w1 = omegaSquared( 30000 );
+   const double w2 = omegaSquared( 50000 );
+
+   const double first = US_AstfemMath::calc_omega2t( 0.0, 0.0, 0.0, 30000, 400, 600, false );
+   EXPECT_DOUBLE_EQ( w1 * 600, first );
+   EXPECT_DOUBLE_EQ( first + w2 * 900, US_AstfemMath::calc_omega2t( first, 30000, 600, 50000, 400, 1500, false ) );
+   // No rate is needed when nothing ramps
+   EXPECT_DOUBLE_EQ( w1 * 600, US_AstfemMath::calc_omega2t( 0.0, 0.0, 0.0, 30000, 0.0, 600, false ) );
+   EXPECT_DOUBLE_EQ( 5.0 + w1 * 10, US_AstfemMath::calc_omega2t( 5.0, 30000, 0.0, 30000, 0.0, 10 ) );
+}
+
+TEST_F( US_AstfemMathTest, OmegaSquaredTWithARampIntegratesAccelerationAndDeceleration )
+{
+   const double w1 = omegaSquared( 30000 );
+   const double w2 = omegaSquared( 50000 );
+
+   // From rest the ramp counts as a third of its duration
+   const double first = US_AstfemMath::calc_omega2t( 0.0, 0.0, 0.0, 30000, 400, 600 );
+   EXPECT_NEAR( w1 * ( 600 - 50 ), first, first * 1.0e-12 );
+
+   // A 50 s ramp averages (a^2 + ab + b^2) / 3 in omega^2
+   const double ramp = ( w1 + std::sqrt( w1 * w2 ) + w2 ) / 3.0 * 50;
+   const double up   = US_AstfemMath::calc_omega2t( first, 30000, 600, 50000, 400, 1500 );
+   EXPECT_NEAR( first + ramp + w2 * 850, up, up * 1.0e-12 );
+   const double down = US_AstfemMath::calc_omega2t( first, 50000, 600, 30000, 400, 1500 );
+   EXPECT_NEAR( first + ramp + w1 * 850, down, down * 1.0e-12 );
+}
+
+TEST_F( US_AstfemMathTest, OmegaSquaredTChecksTimeAndRate )
+{
+   for ( bool accelerate : { true, false } )
+   {
+      EXPECT_EQ( 7.0, US_AstfemMath::calc_omega2t( 7.0, 0.0, 10.0, 30000, 400, 10.0, accelerate ) );
+      EXPECT_EQ( -1.0, US_AstfemMath::calc_omega2t( 7.0, 0.0, 10.0, 30000, 400, 9.0, accelerate ) );
+   }
+   EXPECT_EQ( -1.0, US_AstfemMath::calc_omega2t( 0.0, 0.0, 0.0, 30000, 0.0, 10.0 ) );
+}
+
+TEST_F( US_AstfemMathTest, TimeStateWithoutARampIsAtSpeedFromTimeZero )
+{
+   for ( int accel : { 400, 0 } )
+   {
+      SCOPED_TRACE( accel );
+      const auto rows = writtenRows( { simStep( 30000, 600, accel, false ) } );
+      ASSERT_EQ( 611, rows.size() );
+      for ( int ii = 0; ii < rows.size(); ii++ )
+      {
+         expectRow( rows[ii], ii, 30000, omegaSquared( 30000 ) * ii );
+         EXPECT_EQ( 30000, rows[ii].set_speed );
+      }
+      EXPECT_EQ( 0.0, rows[0].omega2t );
+   }
+}
+
+TEST_F( US_AstfemMathTest, TimeStateWithARampStartsAtRest )
+{
+   const auto rows = writtenRows( { simStep( 30000, 600, 400, true ) } );
+   ASSERT_EQ( 611, rows.size() );
+   EXPECT_EQ( 0.0, rows[0].raw_speed );
+   EXPECT_EQ( 0.0, rows[0].omega2t );
+   EXPECT_NEAR( 400.0, rows[1].raw_speed, 0.01 );
+   EXPECT_NEAR( 30000.0, rows[75].raw_speed, 0.01 );
+   double sum = 0.0;
+   for ( int ii = 1; ii <= 600; ii++ )
+   {
+      sum += omegaSquared( qMin( 400.0 * ii, 30000.0 ) );
+   }
+   EXPECT_NEAR( sum, rows[600].omega2t, sum * 1.0e-6 );
+}
+
+TEST_F( US_AstfemMathTest, TimeStateChangesSpeedAtOnceBetweenStepsWithoutARamp )
+{
+   const auto rows = writtenRows( { simStep( 30000, 600, 0, false ), simStep( 50000, 900, 0, false ) } );
+   ASSERT_EQ( 1511, rows.size() );
+   const double first = omegaSquared( 30000 ) * 600;
+   expectRow( rows[600], 600, 30000, first );
+   expectRow( rows[601], 601, 50000, first + omegaSquared( 50000 ) );
+   expectRow( rows[1500], 1500, 50000, first + omegaSquared( 50000 ) * 900 );
+}
+
+TEST_F( US_AstfemMathTest, TimeStateMixesRampedAndInstantSteps )
+{
+   const auto ramp_first = writtenRows( { simStep( 30000, 600, 400, true ), simStep( 50000, 900, 400, false ) } );
+   ASSERT_EQ( 1511, ramp_first.size() );
+   EXPECT_EQ( 0.0, ramp_first[0].raw_speed );
+   EXPECT_NEAR( 50000.0, ramp_first[601].raw_speed, 0.01 );
+
+   const auto ramp_last = writtenRows( { simStep( 30000, 600, 400, false ), simStep( 50000, 900, 400, true ) } );
+   ASSERT_EQ( 1511, ramp_last.size() );
+   EXPECT_NEAR( 30000.0, ramp_last[0].raw_speed, 0.01 );
+   EXPECT_NEAR( 30400.0, ramp_last[601].raw_speed, 0.01 );
+   EXPECT_NEAR( 50000.0, ramp_last[650].raw_speed, 0.01 );
+}
+
+TEST_F( US_AstfemMathTest, TimeStateRejectsBadSimulatedStepsBeforeWriting )
+{
+   const auto                                                    good = simStep( 30000, 600, 400, true );
+   const QVector<QVector<US_SimulationParameters::SpeedProfile>> bad  = { { simStep( 0, 600, 400, false ) },
+                                                                          { simStep( 30000, 600, 0, true ) },
+                                                                          { good, simStep( 0, 600, 400, false ) },
+                                                                          { good, simStep( 50000, 600, 0, true ) } };
+   for ( int ii = 0; ii < bad.size(); ii++ )
+   {
+      SCOPED_TRACE( ii );
+      QTemporaryDir           dir;
+      US_SimulationParameters params;
+      params.speed_step       = bad[ii];
+      params.sim              = true;
+      US_DataIO::RawData data = oneScan( 600 );
+      const QString      path = dir.filePath( "bad.time_state.tmst" );
+      EXPECT_EQ( -1, US_AstfemMath::writetimestate( path, params, data ) );
+      EXPECT_FALSE( QFile::exists( path ) );
+   }
+   // A rate is only needed to change speed
+   EXPECT_EQ( 1511, writtenRows( { good, simStep( 30000, 900, 0, true ) } ).size() );
+}
+
+TEST_F( US_AstfemMathTest, MeasuredTimeStateIgnoresTheAccelerationFlag )
+{
+   auto step                  = simStep( 30000, 600, 400, true );
+   step.time_first            = 600;
+   step.w2t_first             = omegaSquared( 30000 ) * ( 600 - 50 );
+   auto flagless              = step;
+   flagless.acceleration_flag = false;
+
+   const auto ramped = writtenRows( { step }, false );
+   const auto rows   = writtenRows( { flagless }, false );
+   ASSERT_EQ( 611, rows.size() );
+   ASSERT_EQ( ramped.size(), rows.size() );
+   // first_acceleration() finds the 75 s ramp from the first scan
+   EXPECT_EQ( 0.0, rows[0].raw_speed );
+   EXPECT_NEAR( 400.0, rows[1].raw_speed, 0.01 );
+   for ( int ii = 0; ii < rows.size(); ii++ )
+   {
+      EXPECT_EQ( ramped[ii].raw_speed, rows[ii].raw_speed ) << ii;
+      EXPECT_EQ( ramped[ii].omega2t, rows[ii].omega2t ) << ii;
+   }
 }
