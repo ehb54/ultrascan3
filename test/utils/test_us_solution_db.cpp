@@ -124,6 +124,9 @@ class SolutionDb : public QtTestBase
          EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
          EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
          EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
          EXPECT_CALL( db, query( args( { "get_eprofile", "41", "Buffer" } ) ) );
          EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
       }

@@ -12,6 +12,17 @@
 #include "us_defines.h"
 #include "us_settings.h"
 
+// QVERIFY that static analysers can see through: they cannot tell that QVERIFY returns when it fails, and then report
+// the following use of a pointer it checked as a null dereference.
+#define US3_QVERIFY( condition )                                                                                                   \
+   do                                                                                                                              \
+   {                                                                                                                               \
+      if ( !( condition ) )                                                                                                        \
+      {                                                                                                                            \
+         QFAIL( "'" #condition "' returned FALSE" );                                                                               \
+      }                                                                                                                            \
+   } while ( false )
+
 // Configure headless rendering and isolate settings before QApplication starts.
 #define US3_GUI_TEST_MAIN( TestClass )                                                                                             \
    int main( int argc, char** argv )                                                                                               \
