@@ -1828,37 +1828,37 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
       return nnls_small_m<T, OutT, ColSource, nnls_small_max_m, 64>( a, m, n, b, x, rnorm, wp, indexp, itmax, abort_flag );
    }
 
-   const US_Nnls::Simd                    simd  = US_Nnls::active_simd();
-   const int                              k_max = std::min( m, n );
+   const US_Nnls::Simd simd  = US_Nnls::active_simd();
+   const int           k_max = std::min( m, n );
 
    // Scratch buffers kept in double precision for both float and double A.
-   std::vector<double>                    work_r( static_cast<size_t>( m ) );
-   std::vector<double>                    work_r_scaled;
-   std::vector<double>                    work_v( static_cast<size_t>( m ) );
-   std::vector<double>                    work_h( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_h1( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_h2( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_dc( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_c( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_zz( static_cast<size_t>( k_max ) );
-   std::vector<double>                    work_w( static_cast<size_t>( n ) );
-   std::vector<double>                    work_x( static_cast<size_t>( n ) );
-   std::vector<int>                       work_index( static_cast<size_t>( n ) );
+   std::vector<double> work_r( static_cast<size_t>( m ) );
+   std::vector<double> work_r_scaled;
+   std::vector<double> work_v( static_cast<size_t>( m ) );
+   std::vector<double> work_h( static_cast<size_t>( k_max ) );
+   std::vector<double> work_h1( static_cast<size_t>( k_max ) );
+   std::vector<double> work_h2( static_cast<size_t>( k_max ) );
+   std::vector<double> work_dc( static_cast<size_t>( k_max ) );
+   std::vector<double> work_c( static_cast<size_t>( k_max ) );
+   std::vector<double> work_zz( static_cast<size_t>( k_max ) );
+   std::vector<double> work_w( static_cast<size_t>( n ) );
+   std::vector<double> work_x( static_cast<size_t>( n ) );
+   std::vector<int>    work_index( static_cast<size_t>( n ) );
 
-   double*                                r     = work_r.data();
-   double*                                v     = work_v.data();
-   double*                                h     = work_h.data();
-   double*                                h1    = work_h1.data();
-   double*                                h2    = work_h2.data();
-   double*                                dc    = work_dc.data();
-   double*                                c     = work_c.data();
-   double*                                zz    = work_zz.data();
-   double*                                w_dbl = work_w.data();
-   double*                                x_dbl = work_x.data();
-   int*                                   index = work_index.data();
+   double*             r     = work_r.data();
+   double*             v     = work_v.data();
+   double*             h     = work_h.data();
+   double*             h1    = work_h1.data();
+   double*             h2    = work_h2.data();
+   double*             dc    = work_dc.data();
+   double*             c     = work_c.data();
+   double*             zz    = work_zz.data();
+   double*             w_dbl = work_w.data();
+   double*             x_dbl = work_x.data();
+   int*                index = work_index.data();
 
-   US_Nnls::Workspace                     own_work;
-   US_Nnls::Workspace&                    work = ( opts.workspace != nullptr ) ? *opts.workspace : own_work;
+   US_Nnls::Workspace  own_work;
+   US_Nnls::Workspace& work = ( opts.workspace != nullptr ) ? *opts.workspace : own_work;
    if ( work.rows != m )
    {
       work.q_chunks.clear();
