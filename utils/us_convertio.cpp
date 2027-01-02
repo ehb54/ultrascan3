@@ -601,7 +601,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       // after B are stored as channel 1, as they always were.
       const QStringList parts      = triple->tripleDesc.split( " / " );
       const QString     letters    = US_Util::channel_letters();
-      const int         channelNum = parts.size() > 1 ? letters.indexOf( parts[1] ) : -1;
+      const int         channelNum = parts.size() > 1 && parts[1].size() == 1 ? letters.indexOf( parts[1].at( 0 ) ) : -1;
       if ( channelNum < 0 )
       {
          error += QObject::tr( noChannelMessage ).arg( triple->tripleDesc );
