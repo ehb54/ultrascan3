@@ -31,6 +31,7 @@ class US_RpScan : public US_WidgetsDialog
       US_ModelRecord&                  mrec;
       int&                             nthr;
       double&                          alpha;
+      double                           alpha_in; // Alpha as passed in
 
       QList< WorkerThreadPc* >         wthreads;
 
@@ -75,6 +76,9 @@ class US_RpScan : public US_WidgetsDialog
       QVector< double >  xnorms;
       QVector< double >  sv_nnls_a;
       QVector< double >  sv_nnls_b;
+
+      // Fit the first alpha and save A and B;  stop the scan if all solutes are cut
+      bool                             first_fit( double&, double&, int& );
 
    protected:
       US_Help       showHelp;

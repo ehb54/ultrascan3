@@ -328,7 +328,8 @@ DbgLv(1) << phdr << "    ntot ncsols" << ntotal << ncsols
    variance         /= (double)ntotal;
 DbgLv(1) << phdr << " alpha" << alpha << "vari xnsq" << variance << xnormsq;
 int mm = npoints / 2;
-DbgLv( 1 ) << phdr << " mm=" << mm << "a[m] b[m] s[m]" << ( kavl > mm ? ( *psv_nnls_a )[mm] : 0.0 ) << ( *psv_nnls_b )[mm]
-           << simdat[mm] << "rss_now" << US_Memory::rss_now();
+DbgLv( 1 ) << phdr << " mm=" << mm << "a[m] b[m] s[m]" << ( kavl > mm ? ( *psv_nnls_a )[mm] : 0.0 )
+           << ( psv_nnls_b->size() > mm ? ( *psv_nnls_b )[mm] : 0.0 ) << ( simdat.size() > mm ? simdat[mm] : 0.0 ) << "rss_now"
+           << US_Memory::rss_now();
 }
 

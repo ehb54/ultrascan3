@@ -1072,6 +1072,48 @@ TEST( USNnls, DependentZeroAndDuplicateColumns )
    EXPECT_EQ( x[2], 0.0 );
 }
 
+TEST( USNnls, NearlyProportionalColumnsMayBeExchangedOrDropped )
+{
+   // 33 rows is the smallest count for the Lazy-QR solver.  The columns are 1
+   // and 1 +/- 2^-27, b is their sum plus a residual e of +/-1 orthogonal to
+   // both, so x = (1, 1) is exact and the best residual norm is |e|.
+   const int    m     = 33;
+   const double delta = std::ldexp( 1.0, -27 );
+   const double best  = std::sqrt( 32.0 );
+
+   // Dropping one column raises the residual norm by delta^2 / 2 = 3e-17
+   // relative, which is below rounding;  allow the rounding of an m-term sum.
+   const double tol = m * std::numeric_limits<double>::epsilon() * best;
+
+   for ( US_Nnls::Simd mode : available_simd_modes() )
+   {
+      SimdGuard guard( mode );
+
+      for ( int first = 0; first < 2; first++ ) // Both column orders
+      {
+         std::vector<double> a( 2 * m, 0.0 );
+         std::vector<double> b( m, 0.0 );
+
+         for ( int i = 0; i < 32; i++ )
+         {
+            const double close_col   = 1.0 + ( ( i % 2 ) ? -delta : delta );
+            const double e           = ( ( i / 2 ) % 2 ) ? -1.0 : 1.0;
+            a[first * m + i]         = 1.0;
+            a[( 1 - first ) * m + i] = close_col;
+            b[i]                     = 1.0 + close_col + e;
+         }
+         std::vector<double> x( 2, -1.0 );
+         double              rnorm = -1.0;
+
+         ASSERT_EQ( US_Nnls::solve( a.data(), m, m, 2, b.data(), x.data(), &rnorm ), 0 );
+         EXPECT_GE( x[0], 0.0 );
+         EXPECT_GE( x[1], 0.0 );
+         EXPECT_NEAR( rnorm, best, tol );
+         EXPECT_NEAR( compute_residual_norm( a, m, m, 2, b, x ), best, tol );
+      }
+   }
+}
+
 TEST( USNnls, ExtremeSubnormalAndMismatchedScaling )
 {
    std::mt19937                           gen( 20261230 );
