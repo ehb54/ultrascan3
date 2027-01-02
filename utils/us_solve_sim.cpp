@@ -1580,8 +1580,6 @@ DbgLv(1)<< " norm cuts for #solutes=" << ksolutes << ":  count_cut" << count_cut
       }
    }
 
-   nsolutes = banddthr ? ksols : nsolutes;
-
    if ( signal_wanted  &&  kstep > 0 )  // If signals and steps done, report
       emit work_progress( kstep );
 
@@ -2092,14 +2090,14 @@ else if ( padAB )
       BSave->clear();
       int kk = 0;
 
-      for ( int cc = 0; cc < nsolutes; cc++ )
+      for ( int cc = 0; cc < nnls_nsols; cc++ )
       { // Save and pad A matrix, a column at a time
          for ( int jj = 0; jj < ntotal; jj++ )
          { // Save an A column
             ( *ASave ) << sv_nnls_a[kk++];
          }
 
-         for ( int jj = 0; jj < nsolutes; jj++ )
+         for ( int jj = 0; jj < nnls_nsols; jj++ )
          {
             ( *ASave ) << 0.0; // Pad an A column (zeroes for now)
          }
@@ -2110,7 +2108,7 @@ else if ( padAB )
          ( *BSave ) << sv_nnls_b[jj];
       }
 
-      for ( int cc = 0; cc < nsolutes; cc++ )
+      for ( int cc = 0; cc < nnls_nsols; cc++ )
       {
          ( *BSave ) << 0.0; // Pad the B vector with zeroes
       }
@@ -2146,14 +2144,14 @@ else if ( padAB )
             BSave->clear();
             int    kk    = 0;
 
-            for ( int cc = 0; cc < nsolutes; cc++ )
+            for ( int cc = 0; cc < nnls_nsols; cc++ )
             {
                for ( int jj = 0; jj < ntotal; jj++ )
                {  // Save an A column
                   (*ASave) << sv_nnls_a[ kk++ ];
                }
 
-               kk  += nsolutes;    // Bump past regularization padding
+               kk += nnls_nsols; // Bump past regularization padding
             }
 
             for ( int jj = 0; jj < ntotal; jj++ )
@@ -2175,6 +2173,101 @@ DbgLv(2) << "   CR:777  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 DebugTime("END:calcres");
 
    return;
+}
+
+// Refit a saved A and B at another regularization parameter
+bool US_SolveSim::refit_alpha( const double           alpha,
+                               const QVector<double>& nnls_a,
+                               const QVector<double>& nnls_b,
+                               const int              ntotal,
+                               const int              ncols,
+                               double&                variance,
+                               double&                xnormsq,
+                               QVector<int>*          active_set )
+{
+   variance = 0.0;
+   xnormsq  = 0.0;
+
+   // A column holds ntotal data rows, then ncols regularization rows
+   const qint64 narows64 = static_cast<qint64>( ntotal ) + ncols;
+
+   if ( ntotal <= 0 || ncols < 0 || nnls_b.size() < narows64 || nnls_a.size() < narows64 * ncols )
+   {
+      return false;
+   }
+
+   const int       narows = ntotal + ncols;
+   const double*   a_ptr  = nnls_a.constData();
+   const double*   b_ptr  = nnls_b.constData();
+   QVector<double> nnls_x( ncols, 0.0 );
+
+   if ( ncols > 0 )
+   {
+      if ( US_Nnls::preserves_inputs() )
+      { // Stream A and B read-only with virtual Tikhonov rows alpha * I
+         US_Nnls::Options opts;
+
+         if ( active_set != nullptr && !active_set->isEmpty() )
+         {
+            opts.initial_active = active_set->constData();
+            opts.initial_nsetp  = active_set->size();
+         }
+
+         US_Nnls::solve_tikhonov(
+            a_ptr, narows, ntotal, ncols, b_ptr, nnls_x.data(), alpha, nullptr, nullptr, nullptr, 0, nullptr, opts );
+      }
+      else
+      { // External _BF_NNLS_ may mutate A and B:  use local copies
+         QVector<double> work_a = nnls_a;
+         QVector<double> work_b = nnls_b;
+         double*         wa_ptr = work_a.data();
+
+         for ( int cc = 0; cc < ncols; cc++ )
+         {
+            wa_ptr[static_cast<qint64>( cc ) * narows + ntotal + cc] = alpha;
+         }
+
+         // No options, so that the solve is delegated to libnnls
+         US_Nnls::solve( wa_ptr, narows, narows, ncols, work_b.data(), nnls_x.data() );
+      }
+   }
+
+   if ( active_set != nullptr )
+   {
+      active_set->clear();
+   }
+
+   // The simulation of the fitted solutes and their xnorm-squared
+   QVector<double> simdat( ntotal, 0.0 );
+
+   for ( int cc = 0; cc < ncols; cc++ )
+   {
+      const double soluval = nnls_x[cc]; // Computed concentration, this solute
+
+      if ( soluval > 0.0 )
+      {
+         xnormsq += sq( soluval );
+         const double* column = a_ptr + static_cast<qint64>( cc ) * narows;
+
+         for ( int kk = 0; kk < ntotal; kk++ )
+         {
+            simdat[kk] += ( soluval * column[kk] );
+         }
+
+         if ( active_set != nullptr )
+         {
+            active_set->append( cc );
+         }
+      }
+   }
+
+   for ( int kk = 0; kk < ntotal; kk++ )
+   {
+      variance += sq( ( b_ptr[kk] - simdat[kk] ) );
+   }
+
+   variance /= static_cast<double>( ntotal );
+   return true;
 }
 
 // Set abort flag

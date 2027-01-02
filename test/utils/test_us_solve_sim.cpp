@@ -10,6 +10,7 @@
 #include "us_sim_cache.h"
 #include "us_solve_sim.h"
 #include <QFile>
+#include <QLockFile>
 #include <QPair>
 #include <QTemporaryDir>
 #include <QVector>
@@ -21,6 +22,43 @@
 
 namespace
 {
+// The etc/bandform.config file of the test layout.  ctest runs the tests in
+//  parallel processes that share the layout, so a test holds the lock for as
+//  long as the file must be there, or must not be.
+struct BandFormConfig
+{
+      QString   path = US_Settings::appBaseDir() + "/etc/bandform.config";
+      QLockFile lockfile{ path + ".lock" };
+      bool      written = false;
+
+      ~BandFormConfig()
+      {
+         if ( written )
+         {
+            QFile::remove( path );
+         }
+      }
+
+      bool lock()
+      {
+         lockfile.setStaleLockTime( 0 ); // Only a dead owner makes the lock stale
+         return QDir().mkpath( US_Settings::appBaseDir() + "/etc" ) && lockfile.tryLock( 50000 );
+      }
+
+      bool exists() const
+      {
+         return QFile::exists( path );
+      }
+
+      bool write()
+      {
+         QFile cfg( path );
+         written = cfg.open( QIODevice::WriteOnly | QIODevice::Text );
+         return written && cfg.write( "0.002  # zero threshold\n0.01  # linear threshold\n1.5  # maximum OD\n"
+                                      "0.005  # minimum non-zero\n1.0  # sim multiply factor\n1.0  # exp multiply factor\n" ) > 0;
+      }
+};
+
 // Moving, diffusing, radially diluting boundary (Faxen-like approximation)
 double boundary( double sval, double dval, double radius, double time )
 {
@@ -1312,6 +1350,174 @@ TEST_F( TestUSSolveSimCalcResiduals, LastActiveAndNsolutesMatchSavedMatrixAfterC
    EXPECT_EQ( solvesim.last_nsolutes(), 0 );
 }
 
+TEST_F( TestUSSolveSimCalcResiduals, SavedMatrixKeepsEveryKeptColumnAtAlphaZero )
+{
+   // A kept solute ahead of an active one fits to zero, with and without a
+   // pelleted solute (100 S) that the norm test cuts
+   dset.solute_type = ( 1 << 6 ) | ( 0 << 3 ) | 3;
+
+   for ( bool with_cut : { false, true } )
+   {
+      SCOPED_TRACE( with_cut );
+      US_SolveSim::Simulation input;
+      if ( with_cut )
+      {
+         input.zsolutes << US_ZSolute( 1.2, 100.0e-13, 0.72, 0.0 );
+      }
+      input.zsolutes << US_ZSolute( 1.5, 3.0e-13, 0.72, 0.0 ) << US_ZSolute( 2.0, 5.0e-13, 0.72, 0.0 )
+                     << US_ZSolute( 2.5, 7.0e-13, 0.72, 0.0 );
+
+      const QVector<double> amatrix = basis( input );
+      ASSERT_EQ( amatrix.size(), 3 * NTOTAL );
+      const QVector<double> zeros( NTOTAL, 0.0 );
+      setData( amatrix, { 0.4, -0.1, 0.3 }, zeros, zeros );
+
+      US_SolveSim             solvesim( dsets, 1, false );
+      US_SolveSim::Simulation sim = input;
+      sim.alpha                   = 0.0;
+      QVector<double> asave;
+      QVector<double> bsave;
+      solvesim.calc_residuals( 0, 1, sim, true, &asave, &bsave );
+
+      const int nkept = solvesim.last_nsolutes();
+      ASSERT_EQ( nkept, 3 );
+      ASSERT_EQ( solvesim.last_active(), QVector<int>( { 0, 2 } ) );
+      ASSERT_EQ( asave.size(), ( NTOTAL + nkept ) * nkept );
+      ASSERT_GE( bsave.size(), NTOTAL + nkept );
+
+      // A refit from the saved matrices is a fit at that alpha
+      for ( double alpha : { 0.0, 0.05, 0.5, 2.0 } )
+      {
+         SCOPED_TRACE( alpha );
+         double variance = -1.0;
+         double xnormsq  = -1.0;
+         ASSERT_TRUE( US_SolveSim::refit_alpha( alpha, asave, bsave, NTOTAL, nkept, variance, xnormsq ) );
+         const US_SolveSim::Simulation fresh = fit( input, 0, alpha );
+         EXPECT_NEAR( variance, fresh.variance, 1e-9 * fresh.variance );
+         EXPECT_NEAR( xnormsq, fresh.xnormsq, 1e-9 * fresh.xnormsq );
+      }
+   }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, RefitAlphaWithoutColumnsLeavesTheData )
+{
+   const QVector<double> bvector  = { 1.0, -2.0, 3.0, 4.0 };
+   double                variance = -1.0;
+   double                xnormsq  = -1.0;
+   QVector<int>          active   = { 0, 1 };
+
+   ASSERT_TRUE( US_SolveSim::refit_alpha( 0.5, {}, bvector, 4, 0, variance, xnormsq, &active ) );
+   EXPECT_DOUBLE_EQ( variance, 30.0 / 4.0 );
+   EXPECT_EQ( xnormsq, 0.0 );
+   EXPECT_TRUE( active.isEmpty() );
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, RefitAlphaRefusesMatricesTooSmallForTheCounts )
+{
+   // Two columns of three data points:  A needs 10 values and B 5
+   const QVector<double> amatrix( 10, 0.0 );
+   const QVector<double> bvector( 5, 0.0 );
+   double                variance = -1.0;
+   double                xnormsq  = -1.0;
+
+   EXPECT_TRUE( US_SolveSim::refit_alpha( 0.5, amatrix, bvector, 3, 2, variance, xnormsq ) );
+   EXPECT_FALSE( US_SolveSim::refit_alpha( 0.5, amatrix.mid( 1 ), bvector, 3, 2, variance, xnormsq ) );
+   EXPECT_FALSE( US_SolveSim::refit_alpha( 0.5, amatrix, bvector.mid( 1 ), 3, 2, variance, xnormsq ) );
+   EXPECT_FALSE( US_SolveSim::refit_alpha( 0.5, amatrix, bvector, 3, 3, variance, xnormsq ) );
+   EXPECT_FALSE( US_SolveSim::refit_alpha( 0.5, amatrix, bvector, 0, 2, variance, xnormsq ) );
+   EXPECT_FALSE( US_SolveSim::refit_alpha( 0.5, amatrix, bvector, 3, -1, variance, xnormsq ) );
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, RefitAlphaWarmStartAgreesWithColdStart )
+{
+   US_SolveSim::Simulation input;
+   for ( double sval : { 2.0, 4.0, 6.0 } )
+   {
+      for ( double kval : { 1.2, 2.0 } )
+      {
+         input.solutes << US_Solute( sval * 1.0e-13, kval );
+      }
+   }
+   std::sort( input.solutes.begin(), input.solutes.end() );
+
+   const QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), input.solutes.size() * NTOTAL );
+   QVector<double> tinoi, rinoi;
+   makeNoise( tinoi, rinoi );
+   setData( amatrix, { 0.3, 0.0, 0.5, 0.0, 0.0, 0.2 }, tinoi, rinoi );
+
+   US_SolveSim             solvesim( dsets, 1, false );
+   US_SolveSim::Simulation sim = input;
+   QVector<double>         asave;
+   QVector<double>         bsave;
+   solvesim.calc_residuals( 0, 1, sim, true, &asave, &bsave );
+   const int    ncols  = solvesim.last_nsolutes();
+   QVector<int> active = solvesim.last_active();
+
+   for ( double alpha : { 0.01, 0.1, 1.0, 10.0, 0.0 } )
+   {
+      SCOPED_TRACE( alpha );
+      double cold_variance = -1.0;
+      double cold_xnormsq  = -1.0;
+      double warm_variance = -1.0;
+      double warm_xnormsq  = -1.0;
+      ASSERT_TRUE( US_SolveSim::refit_alpha( alpha, asave, bsave, NTOTAL, ncols, cold_variance, cold_xnormsq ) );
+      ASSERT_TRUE( US_SolveSim::refit_alpha( alpha, asave, bsave, NTOTAL, ncols, warm_variance, warm_xnormsq, &active ) );
+      EXPECT_NEAR( warm_variance, cold_variance, 1e-9 * cold_variance );
+      EXPECT_NEAR( warm_xnormsq, cold_xnormsq, 1e-9 * cold_xnormsq );
+      EXPECT_FALSE( active.isEmpty() );
+   }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, BandFormingCountsTheKeptColumns )
+{
+   // Band forming (etc/bandform.config present) with a solute cut by the norm
+   // test:  the fit and the saved matrix have the kept columns only
+   BandFormConfig config;
+   ASSERT_TRUE( config.lock() );
+   if ( config.exists() )
+   {
+      GTEST_SKIP() << "a bandform.config exists already: " << config.path.toStdString();
+   }
+   ASSERT_TRUE( config.write() );
+
+   dset.simparams.band_forming = true;
+   dset.simparams.band_volume  = 0.015;
+   dset.simparams.cp_width     = 1.0;
+
+   US_SolveSim::Simulation input;
+   input.solutes << US_Solute( 2.0e-13, 1.2 ) << US_Solute( 4.0e-13, 1.2 ) << US_Solute( 6.0e-13, 1.2 );
+
+   const QStringList saved = US_Settings::debug_text_user();
+   US_Settings::set_debug_text( QStringList() );
+   const QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 3 * NTOTAL );
+
+   // A cutoff between the weakest column and the next one
+   QVector<double> rms( 3, 0.0 );
+   for ( int cc = 0; cc < 3; cc++ )
+   {
+      for ( int ii = 0; ii < NTOTAL; ii++ )
+      {
+         rms[cc] += sq( amatrix[cc * NTOTAL + ii] );
+      }
+      rms[cc] = sqrt( rms[cc] / NTOTAL );
+   }
+   std::sort( rms.begin(), rms.end() );
+   ASSERT_LT( rms[0], rms[1] );
+   US_Settings::set_debug_text( { QString( "rmsCutoff=%1" ).arg( 0.5 * ( rms[0] + rms[1] ), 0, 'g', 12 ) } );
+
+   US_SolveSim             solvesim( dsets, 1, false );
+   US_SolveSim::Simulation sim = input;
+   QVector<double>         asave;
+   QVector<double>         bsave;
+   solvesim.calc_residuals( 0, 1, sim, true, &asave, &bsave );
+   US_Settings::set_debug_text( saved );
+
+   EXPECT_EQ( solvesim.last_nsolutes(), 2 );
+   EXPECT_EQ( asave.size(), ( NTOTAL + 2 ) * 2 );
+}
+
 // The s20w and D20w corrections take each solute from standard (20 C, water) to experimental space:
 //  s_T = s20w / s20w_correction and D_T = D20w / D20w_correction.  At fixed vbar the friction of an
 //  (s, f/f0) solute goes as (f/f0)^(3/2) s^(1/2), so D goes as (f/f0)^(-3/2) s^(-1/2).  With both
@@ -1670,10 +1876,11 @@ TEST_F( TestUSSolveSimCache, BandFormingFloatFitIsUnchangedByCache )
    //  with and without a cache, in double and with both float switches, and
    //  the float fit stays close to the double one.  The config is written
    //  into the test layout for this test only.
-   const QString cfgpath = US_Settings::appBaseDir() + "/etc/bandform.config";
-   if ( QFile::exists( cfgpath ) )
+   BandFormConfig config;
+   ASSERT_TRUE( config.lock() );
+   if ( config.exists() )
    {
-      GTEST_SKIP() << "a bandform.config exists already: " << cfgpath.toStdString();
+      GTEST_SKIP() << "a bandform.config exists already: " << config.path.toStdString();
    }
 
    dset.simparams.band_forming = true;
@@ -1687,21 +1894,7 @@ TEST_F( TestUSSolveSimCache, BandFormingFloatFitIsUnchangedByCache )
    US_Settings::set_debug_text( QStringList() );
    const QVector<double> plainfit = fit2dsa( nullptr, false );
 
-   ASSERT_TRUE( QDir().mkpath( US_Settings::appBaseDir() + "/etc" ) );
-   {
-      QFile cfg( cfgpath );
-      ASSERT_TRUE( cfg.open( QIODevice::WriteOnly | QIODevice::Text ) );
-      cfg.write( "0.002  # zero threshold\n0.01  # linear threshold\n1.5  # maximum OD\n"
-                 "0.005  # minimum non-zero\n1.0  # sim multiply factor\n1.0  # exp multiply factor\n" );
-   }
-   struct RemoveConfig
-   {
-         QString path;
-         ~RemoveConfig()
-         {
-            QFile::remove( path );
-         }
-   } remove_config{ cfgpath };
+   ASSERT_TRUE( config.write() );
 
    expectSameFit( 1024LL * 1024 * 1024, true, false );
    const QVector<double> dblfit = fit2dsa( nullptr, false );
