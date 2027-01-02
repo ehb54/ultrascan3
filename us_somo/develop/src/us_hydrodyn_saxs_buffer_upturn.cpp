@@ -835,9 +835,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
                                  "limit have their SD increased by how much the upturn exceeds the reliable fraction of the solute's I(q), "
                                  "at most to a multiple of the SD at that limit." ), this );
    lbl_info->setWordWrap( true );
-   lbl_info->setPalette( PALET_LABEL );
+   // blue on white and larger than the other texts, to be read in pictures of the window too
+   QPalette pal_info = PALET_LABEL;
+   pal_info.setColor( QPalette::Window,     Qt::white );
+   pal_info.setColor( QPalette::WindowText, Qt::blue );
+   lbl_info->setPalette( pal_info );
    AUTFBACK( lbl_info );
-   lbl_info->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
+   lbl_info->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize + 1 ) );
 
    QLabel * lbl_q_from = new QLabel( us_tr( " Fit from q" ), this );
    QLabel * lbl_qrg    = new QLabel( us_tr( "  up to q Rg =" ), this );
@@ -1105,6 +1109,10 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
    }
    sizing_table = true;
    fit_texts();
+   if ( isVisible() )
+   {
+      layout()->activate();   // the height these texts leave, before the table and the plot share it
+   }
    int last   = t_results->columnCount() - 1;
    int values = 0;   // the columns between them
    for ( int c = 1; c < last; c++ )
@@ -1206,6 +1214,15 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::split_handle_moved( int, int )
    QTimer::singleShot( 0, this, SLOT( size_table() ) );
 }
 
+// the height a wrapped plain text needs at its label's width. Not its heightForWidth(), which is never less than the
+// label's minimum height: with the minimum set from it, the label would stay as tall as it was at its narrowest
+static int text_height( const QLabel * l )
+{
+   int around = l->height() - l->contentsRect().height() + 2 * l->margin();
+   int width  = l->contentsRect().width() - 2 * l->margin();
+   return around + l->fontMetrics().boundingRect( 0, 0, width, 10000, Qt::AlignLeft | Qt::TextWordWrap, l->text() ).height();
+}
+
 // The wrapped texts (the explanation above and the status line) kept at least as tall as their lines at their
 // width: a label's minimum height does not follow its width, and the window's minimum height is the sum of its parts'
 // minimums, so that the window could otherwise be made too short for what it holds (the plot over the buttons)
@@ -1218,7 +1235,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit_texts()
    QLabel * texts[] = { lbl_info, lbl_status };
    for ( int k = 0; k < 2; k++ )
    {
-      texts[ k ]->setMinimumHeight( texts[ k ]->heightForWidth( texts[ k ]->width() ) );
+      texts[ k ]->setMinimumHeight( text_height( texts[ k ] ) );
    }
 }
 
